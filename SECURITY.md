@@ -1,6 +1,6 @@
 # Security
 
-**Last reviewed:** 2026-09-26
+**Last reviewed:** 2026-12-17
 **Next review due:** 2026-12-26 (quarterly — see [Re-audit cadence](#re-audit-cadence))
 
 This document describes how Bridgelet SDK protects sensitive data at rest, in particular the ephemeral Stellar secret keys the service is responsible for custodying between account creation and claim redemption.

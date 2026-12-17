@@ -166,26 +166,13 @@ export class KmsKeyProvider implements OnModuleInit {
       if (response.CiphertextBlob) {
         const dataKeyPath =
           this.configService.get<string>('app.kmsDataKeyPath');
-        try {
-          persistEncryptedDataKey(
-            Buffer.from(response.CiphertextBlob).toString('base64'),
-            dataKeyPath,
-          );
-          this.logger.log(
-            'KMS data key generated and persisted for reuse across restarts',
-          );
-        } catch (persistErr) {
-          // Persistence is best-effort: a read-only filesystem should not stop
-          // the service from booting, but the operator must know that the next
-          // restart will produce a different data key.
-          this.logger.error(
-            `Failed to persist the KMS data key: ${(persistErr as Error).message}. ` +
-              'The service will run, but the data key will be regenerated on the ' +
-              'next restart and existing secrets will become undecryptable. Set ' +
-              'KMS_DATA_KEY_PATH to a writable path, or manage ' +
-              'KMS_ENCRYPTED_DATA_KEY out of band.',
-          );
-        }
+        persistEncryptedDataKey(
+          Buffer.from(response.CiphertextBlob).toString('base64'),
+          dataKeyPath,
+        );
+        this.logger.log(
+          'KMS data key generated and persisted for reuse across restarts',
+        );
       }
 
       this.logger.log('KMS data key loaded successfully');
@@ -193,6 +180,7 @@ export class KmsKeyProvider implements OnModuleInit {
       this.logger.error(
         `Failed to load KMS data key: ${(err as Error).message}. Falling back to ENCRYPTION_KEY`,
       );
+      throw err;
     }
   }
 
