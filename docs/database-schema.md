@@ -34,35 +34,27 @@ The current schema is created entirely through the migrations in `src/database/m
 State transitions driven by `AccountsService`, `ClaimRedemptionProvider`,
 `PaymentMonitorService`, `PaymentMonitorProvider` and `SchedulerService`:
 
+```mermaid
+stateDiagram-v2
+    [*] --> INITIALIZING
+    INITIALIZING --> PENDING_PAYMENT: funding submitted
+    INITIALIZING --> FAILED: creation error / stuck past initializingTimeoutMs
+    PENDING_PAYMENT --> PENDING_CLAIM: payment detected
+    PENDING_PAYMENT --> FAILED: TooManyPayments / InvalidAmount
+    PENDING_PAYMENT --> EXPIRED: unclaimed timeout
+    PENDING_CLAIM --> EXPIRED: unclaimed timeout
+    PENDING_CLAIM --> CLAIMING: redeem acquires row lock
+    CLAIMING --> CLAIMED: sweep and payment succeed
+    CLAIMING --> PARTIAL_SWEEP: contract authorized, payment failed (or rollback)
+    CLAIMING --> PENDING_CLAIM: rollback on fresh attempt
+    PARTIAL_SWEEP --> CLAIMING: retry with skipContractAuth
+    CLAIMED --> [*]
+    EXPIRED --> [*]
+    FAILED --> [*]
 ```
-                    INITIALIZING
-                    |         |
-                    v         v
-            PENDING_PAYMENT  FAILED      (creation threw, or
-              |    |    |                  stuck past initializingTimeoutMs)
-              |    |    +----------------> FAILED   (TooManyPayments /
-              |    |                       InvalidAmount from the SSE monitor)
-              |    +----------------> PENDING_CLAIM   (payment detected)
-              v
-        (unclaimed timeout)
-              |
-          PENDING_CLAIM <---------+
-              |                   | rollback
-              v                   |
-           CLAIMING -------------+   (partial retry, skipContractAuth)
-            |   |   |
-            |   |   +----> PARTIAL_SWEEP
-            |   |
-            |   +--------> CLAIMED
-            v
-      (sweep error)
-   rollback to PENDING_CLAIM or PARTIAL_SWEEP
 
-  PARTIAL_SWEEP --retry--> CLAIMING
-
-  CLAIMED, EXPIRED, FAILED are terminal (no outgoing transitions).
-  X -> X is never a valid transition.
-```
+`CLAIMED`, `EXPIRED`, and `FAILED` are terminal (no outgoing transitions).
+`X -> X` is never a valid transition.
 
 - `INITIALIZING` → `PENDING_PAYMENT`: funding transaction submitted.
 - `INITIALIZING` → `FAILED`: `AccountsService.create()`'s `catch`, or
