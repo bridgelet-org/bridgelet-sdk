@@ -215,17 +215,27 @@ treat those as unverifiable and prefer always setting a secret.
 If a webhook has no secret configured, `X-Bridgelet-Signature` is still
 present but cannot be used to authenticate the sender.
 
+See [`webhook-verification.md`](./webhook-verification.md) for a worked
+constant-time verification example and secret-rotation guidance.
+
 ## Delivery Records
 
 Each delivery attempt is recorded in the `webhook_deliveries` table
-(`WebhookDelivery` entity, `src/modules/webhooks/entities/webhook-delivery.entity.ts`):
+([`WebhookDelivery`](../src/modules/webhooks/entities/webhook-delivery.entity.ts)):
 
+- `id` — UUID of the delivery record
+- `subscriptionId` — the webhook subscription the delivery belongs to
+  (`webhooks.id`, `ON DELETE CASCADE`)
 - `eventType` — the event that triggered delivery
 - `payloadHash` — SHA-256 of the exact signed body, so a record can be matched
   to the signature without storing the payload itself
 - `attemptCount` — number of delivery attempts made
-- `lastResponseCode` / `lastResponseBody` — the receiving endpoint's last response
+- `lastResponseCode` / `lastResponseBody` — the receiving endpoint's last
+  response, with the body truncated to 2048 characters
 - `deliveredAt` — timestamp of the last successful delivery, if any
+- `createdAt` — when the delivery record was created
 
 A row is written for every signed outbound POST, including failures (HTTP
 error or transport error); `deliveredAt` stays null for those attempts.
+`DELETE /webhooks/:id` is a soft delete (`isActive = false`), so existing
+delivery records remain available after a subscription is deactivated.
