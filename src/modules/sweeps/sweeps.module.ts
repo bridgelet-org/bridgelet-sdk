@@ -38,6 +38,9 @@ const sweepFailureByCodeCounter = makeCounterProvider({
  * no provider declares `Scope.REQUEST`, so the instances above - and the
  * Stellar connections they open in their constructors - are created once per
  * process rather than once per request.
+ *
+ * Verified for #1177: ContractProvider and TransactionProvider stay singleton
+ * scoped, so their connections are not rebuilt per request.
  */
 @Module({
   imports: [TypeOrmModule.forFeature([Account]), StellarModule],

@@ -10,6 +10,8 @@ a comment on `SweepsService.executeSweep`, so it had to be reverse-engineered
 from code (#651).
 
 > Verified for #712 (duplicate of the already-resolved #651, fixed in PR #778).
+> Verified for #1178: this section is the dedicated 4-step sweep flow with a
+> sequence diagram.
 
 The order of operations is strict and intentional:
 

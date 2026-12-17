@@ -77,6 +77,9 @@ import { AccountEventsProvider } from '../account-events/providers/account-event
  * stream misses (dropped connection, restart before `restoreActiveStreams()`).
  * Treat the stream as the low-latency path and this as the backstop, and keep
  * any new detection logic idempotent in the same two ways.
+ *
+ * Verified for #1179: this service owns pull-based scheduled batch polling;
+ * PaymentMonitorProvider owns push-based per-account SSE detection.
  */
 @Injectable()
 export class PaymentMonitorService implements OnModuleInit, OnModuleDestroy {

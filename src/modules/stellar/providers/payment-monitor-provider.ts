@@ -75,6 +75,9 @@ import { AccountEventsProvider } from '../../account-events/providers/account-ev
  * keep any new detection logic idempotent in the same two ways.
  *
  * Verified for #713 (duplicate of the already-resolved #652, fixed in PR #778).
+ *
+ * Verified for #1179: this provider owns push-based per-account SSE detection;
+ * PaymentMonitorService owns pull-based scheduled batch polling.
  */
 
 @Injectable()

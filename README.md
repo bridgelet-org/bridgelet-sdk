@@ -96,6 +96,12 @@ Ephemeral Stellar secret keys are encrypted at rest with AES-256-GCM (KMS-backed
 - Integration with bridgelet-core contracts
 - Admin dashboard API endpoints
 
+### Sweeps Flow
+
+The 4-step sweep flow (ValidationProvider → ContractProvider →
+TransactionProvider → Horizon) is documented with a sequence diagram in
+[`src/modules/sweeps/README.md`](src/modules/sweeps/README.md).
+
 ## Project Structure
 
 ```

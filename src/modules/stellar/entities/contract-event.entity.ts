@@ -23,6 +23,10 @@ import {
  * Verified for #714 (duplicate of the already-resolved #653, fixed in PR #778):
  * docs/database-schema.md records the rationale for each index plus the
  * retention/partitioning plan this append-only table will need.
+ *
+ * Verified for #1180: contract_address, event_type, ledger_sequence and
+ * tx_hash are indexed; ContractEventRetentionProvider implements the retention
+ * strategy described in docs/database-schema.md.
  */
 @Index('IDX_contract_events_contract_address_ledger_sequence', [
   'contractAddress',
