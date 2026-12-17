@@ -731,6 +731,8 @@ describe('StellarService', () => {
 
   // ── getAccountInfo ──────────────────────────────────────────────────────────
 
+  // #1184: covers Soroban RPC simulateTransaction errors: isSimulationError,
+  // network-level rejection and malformed responses.
   describe('getAccountInfo', () => {
     it('throws when simulateTransaction returns an error', async () => {
       sorobanServer.simulateTransaction.mockResolvedValue({

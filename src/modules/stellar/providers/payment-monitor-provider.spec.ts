@@ -546,9 +546,11 @@ describe('PaymentMonitorProvider', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Horizon paging tokens & multiple inbound payments (#717)
+  // Horizon paging tokens & multiple inbound payments (#717, #1183)
   // -------------------------------------------------------------------------
 
+  // #1183: confirms the stream follows paging tokens and processes the expected
+  // payment after more than one page of earlier inbound events.
   describe('multiple inbound payments with paging tokens (#717)', () => {
     beforeEach(() => {
       service.watch(makeAccount());

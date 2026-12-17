@@ -84,6 +84,10 @@ Ephemeral Stellar secret keys are encrypted at rest with AES-256-GCM (KMS-backed
 4. Manually test account creation, claim/redemption, sweep and expiry flows against **testnet** before merging.
 5. Only promote to production after all testnet checks pass.
 
+**Verified for #1182:** `package.json`, `package-lock.json` and this README all
+list the exact version `17.2.1`, with no caret. The README previously said
+`14.6.1` while `package.json` had `^14.4.3`; both now match the exact pin.
+
 **Automated check.** `npm run check:stellar-sdk-pin` fails if `@stellar/stellar-sdk` is declared as anything other than an exact version — a caret, tilde, comparison range, wildcard, dist-tag, partial version, or a missing/empty value. It runs as its own named step in [CI](.github/workflows/ci.yml) ("Verify @stellar/stellar-sdk is pinned to an exact version") so a PR that loosens the pin is rejected with an explanation rather than a bare lint warning.
 
 **Upgrade notification.** [.github/workflows/stellar-sdk-update-notify.yml](.github/workflows/stellar-sdk-update-notify.yml) runs weekly, compares the pin against the version npm publishes as `latest`, and keeps a single tracking issue (label `dependency-update`) up to date. It never upgrades anything, cannot fail a build, and stays silent on the weeks when nothing has changed.

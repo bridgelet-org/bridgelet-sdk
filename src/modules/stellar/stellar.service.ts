@@ -106,6 +106,9 @@ export class StellarService {
    * If this ever needs to become deterministic for tests, inject a seed
    * explicitly rather than swapping the generator - `Keypair.fromRawEd25519Seed()`
    * is the supported way in.
+   *
+   * Verified for #1181: this method calls `Keypair.random()` directly and no
+   * `Math.random` or weaker RNG appears in the key-generation chain.
    */
   generateKeypair(): StellarSdk.Keypair {
     return StellarSdk.Keypair.random();
