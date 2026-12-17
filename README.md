@@ -186,6 +186,19 @@ npm test -- test_Service_File_Name
 npm test -- sweeps.service.spec.ts
 ```
 
+### Migration safety (down()/up round-trip)
+
+`test/migrations.integration.runner.ts` (`npm run test:migrations`) starts an
+embedded PostgreSQL, applies all eleven migrations in their pinned filename
+order, asserts that exact order, then reverts every migration down to zero
+and re-applies them, failing the run if the round trip does not reproduce
+the original schema. This is the `migration:revert` path exercised all the
+way down and back up again — it covers the `down()` implementation of every
+migration file and pins the deterministic order of the three
+`1718100008000`-prefixed migrations. It is not part of `npm test`
+(Jest's `rootDir` is `src/`), so `npm run test:migrations` runs it as its
+own step; CI runs that step on every pull request to `main`/`develop`.
+
 ### Coverage
 
 Run the full coverage report (enforces 80% minimum threshold):
