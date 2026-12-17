@@ -4,7 +4,7 @@ The current schema is created entirely through the migrations in `src/database/m
 
 ## Tables
 
-- `accounts`: stores ephemeral account lifecycle data, including encrypted secret material, funding metadata, expiry timestamps, and optional claim metadata.
+- `accounts`: stores ephemeral account lifecycle data, including encrypted secret material, funding metadata, expiry timestamps, and optional claim metadata. The `metadata` column is `jsonb` and write/display-only: it is returned with the account and merged for lifecycle diagnostics, but it is never filtered or searched (`@>`, `->>`, `?`), so no GIN index exists on it (see `src/modules/accounts/entities/account.entity.ts`).
 - `claims`: stores completed claim records and references `accounts.id` through a cascading foreign key on `accountId`.
 - `webhooks`: stores outbound webhook subscriptions.
 - `webhook_deliveries`: stores per-delivery webhook attempts, including the subscribed webhook reference (`subscription_id`), event type, payload hash, retry count, last response details, delivery timestamp, and creation timestamp. It references `webhooks.id` with `ON DELETE CASCADE` and has a composite index on (`subscription_id`, `created_at`).
