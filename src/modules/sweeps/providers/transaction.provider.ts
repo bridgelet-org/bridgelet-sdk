@@ -142,13 +142,13 @@ export class TransactionProvider {
   public async mergeAccount(
     params: MergeAccountParams,
   ): Promise<TransactionResult> {
-    this.logger.log(
-      `Merging account to reclaim reserve: ${params.destinationAddress}`,
-    );
-
     try {
       // Create keypair from ephemeral secret
       const sourceKeypair = Keypair.fromSecret(params.ephemeralSecret);
+
+      this.logger.log(
+        `Merging account ${sourceKeypair.publicKey()} into ${params.destinationAddress}`,
+      );
 
       // Load source account
       const sourceAccount = await this.server.loadAccount(
