@@ -12,6 +12,7 @@ import { ContractEvent } from '../src/modules/stellar/entities/contract-event.en
 import { AccountEvent } from '../src/modules/account-events/entities/account-event.entity.js';
 import { WebhookDelivery } from '../src/modules/webhooks/entities/webhook-delivery.entity.js';
 import { Webhook } from '../src/modules/webhooks/entities/webhook.entity.js';
+import { AuthChallenge } from '../src/modules/auth/entities/auth-challenge.entity.js';
 import { CreateAccountsTable1718100000000 } from '../src/database/migrations/1718100000000-CreateAccountsTable.js';
 import { CreateClaimsTable1718100001000 } from '../src/database/migrations/1718100001000-CreateClaimsTable.js';
 import { AddInitializingToAccountStatus1718100002000 } from '../src/database/migrations/1718100002000-AddInitializingToAccountStatus.js';
@@ -26,6 +27,7 @@ import { AddPartialSweepToAccountStatus1718100008000 } from '../src/database/mig
 import { AddContractEventIndexes1718100009000 } from '../src/database/migrations/1718100009000-AddContractEventIndexes.js';
 import { CreateAccountEventsTable1718100010000 } from '../src/database/migrations/1718100010000-CreateAccountEventsTable.js';
 import { AddAccountReclamation1718100011000 } from '../src/database/migrations/1718100011000-AddAccountReclamation.js';
+import { CreateAuthChallengesTable1718100012000 } from '../src/database/migrations/1718100012000-CreateAuthChallengesTable.js';
 
 const postgresUser = 'postgres';
 const postgresPassword = 'postgres';
@@ -59,6 +61,7 @@ const migrations = [
   AddContractEventIndexes1718100009000,
   CreateAccountEventsTable1718100010000,
   AddAccountReclamation1718100011000,
+  CreateAuthChallengesTable1718100012000,
 ];
 
 // Issue #723: pinned execution order. `migrations` above is the input order;
@@ -86,6 +89,7 @@ const pinnedMigrationOrder = [
   'AddContractEventIndexes1718100009000',
   'CreateAccountEventsTable1718100010000',
   'AddAccountReclamation1718100011000',
+  'CreateAuthChallengesTable1718100012000',
 ];
 
 const highTrafficIndexNames = [
@@ -214,6 +218,7 @@ async function main(): Promise<void> {
         WebhookDelivery,
         ContractEvent,
         AccountEvent,
+        AuthChallenge,
       ],
       migrations,
       migrationsTransactionMode: 'each',

@@ -143,6 +143,7 @@ cp .env.example .env
 #   1718100009000-AddContractEventIndexes          (contract event lookup indexes)
 #   1718100010000-CreateAccountEventsTable         (append-only account lifecycle audit log)
 #   1718100011000-AddAccountReclamation            (terminal account cleanup columns + index)
+#   1718100012000-CreateAuthChallengesTable        (sender wallet sign-in challenges)
 npm run migration:run
 
 # Start development server
@@ -255,6 +256,9 @@ SWEEP_CONTROLLER_CONTRACT_ID=CXXXX...    # SweepController that authorizes sweep
 # Security
 JWT_SECRET=your-secret-key
 CLAIM_TOKEN_EXPIRY=2592000  # 30 days
+AUTH_CHALLENGE_TTL_SECONDS=300  # sender sign-in challenge lifetime (5 minutes)
+SENDER_TOKEN_TTL_SECONDS=3600   # sender JWT lifetime (1 hour)
+AUTH_DOMAIN=bridgelet.io        # domain bound into SEP-10-style challenges
 
 # Application
 PORT=3000
@@ -279,6 +283,8 @@ Once running, access API docs at:
 
 ## Key Endpoints
 
+POST /auth/challenge # Request a one-time Stellar sign-in challenge
+POST /auth/verify # Verify signed challenge and return a sender JWT
 POST /accounts # Create ephemeral account (also returns the claim token)
 GET /accounts/:id # Get account details
 GET /accounts/:id/events # Get the account lifecycle audit trail

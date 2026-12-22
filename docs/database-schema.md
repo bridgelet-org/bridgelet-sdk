@@ -10,6 +10,7 @@ The current schema is created entirely through the migrations in `src/database/m
 - `webhook_deliveries`: stores per-delivery webhook attempts, including the subscribed webhook reference (`subscription_id`), event type, payload hash, retry count, last response details, delivery timestamp, and creation timestamp. It references `webhooks.id` with `ON DELETE CASCADE` and has a composite index on (`subscription_id`, `created_at`).
 - `contract_events`: stores indexed Soroban contract events, including event type, contract address, ledger sequence, transaction hash, event payload, and creation timestamp.
 - `account_events`: append-only account lifecycle audit log, including event type, optional transaction hash, sanitized JSON details, and creation timestamp. It intentionally has no foreign key to `accounts` so audit rows survive account deletion and cannot be cascaded away.
+- `auth_challenges`: server-side one-time Stellar sign-in challenges, including the bound address, nonce, challenge transaction hash, expiry, optional consumption timestamp, and creation timestamp. Nonces are unique and consumed atomically during verification.
 
 ## Account Status Enum
 

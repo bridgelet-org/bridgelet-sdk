@@ -10,6 +10,9 @@ An OpenAPI/Swagger UI is also served by the running app (see
 ## Contents
 
 - [Authentication](#authentication)
+  - [Sender wallet sign-in](#sender-wallet-sign-in)
+    - [`POST /auth/challenge`](#post-authchallenge)
+    - [`POST /auth/verify`](#post-authverify)
 - [Accounts](#accounts)
   - [`POST /accounts`](#post-accounts)
   - [`GET /accounts/:id`](#get-accountsid)
@@ -32,19 +35,87 @@ An OpenAPI/Swagger UI is also served by the running app (see
 
 ## Authentication
 
-| Route group   | Auth required                                          |
-| ------------- | ------------------------------------------------------ |
-| `/accounts/*` | Yes — `Authorization: Bearer <api JWT>`                |
-| `/webhooks/*` | Yes — `Authorization: Bearer <api JWT>`                |
-| `/claims/*`   | **No** — the claim token in the body is the credential |
-| `/health`     | No                                                     |
+| Route group                       | Auth required                                         |
+| --------------------------------- | ----------------------------------------------------- |
+| `/auth/challenge`, `/auth/verify` | **No** (rate limited challenge/response auth flow)    |
+| `/accounts/*`                     | Yes: `Authorization: Bearer <api JWT>`                |
+| `/webhooks/*`                     | Yes: `Authorization: Bearer <api JWT>` (admin only)   |
+| `/claims/*`                       | **No**: the claim token in the body is the credential |
+| `/health`                         | No                                                    |
 
 The API JWT must carry `type: "api"`. A token minted for a different purpose
 (for example a `type: "claim"` claim token) is rejected with `401`.
 
+Shared server-to-server API tokens have `role: "admin"` (legacy tokens with no
+`role` claim are treated as admin). Sender wallet tokens have
+`role: "sender"` and `sub` set to the signing Stellar address. Sender tokens
+can access sender account routes but are rejected from admin-only routes such
+as `GET /accounts` and `/webhooks/*`.
+
 `/claims/*` is deliberately unauthenticated: the claim token _is_ the bearer
 credential, and those routes are rate limited instead (see
 [Rate limits](#rate-limits)).
+
+### Sender wallet sign-in
+
+Sender sign-in is a two-step, SEP-10-style challenge flow. The challenge is a
+Stellar transaction that is never submitted to the network. Sign it with the
+wallet transaction signer (for example Freighter `signTransaction`) using the
+network passphrase for the configured network (`STELLAR_NETWORK`).
+
+#### `POST /auth/challenge`
+
+Request a one-time challenge bound to the address and the configured SDK
+domain. The challenge is stored server-side and expires after 5 minutes by
+default (`AUTH_CHALLENGE_TTL_SECONDS`). This route is rate limited.
+
+**Request**
+
+```json
+{
+  "address": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"
+}
+```
+
+**Response `201`**
+
+```json
+{
+  "challenge": "AAAAAgAAAAB...base64-transaction-xdr...AAAAAA==",
+  "expiresAt": "2026-12-22T10:05:00.000Z"
+}
+```
+
+**Errors:** `400` invalid Stellar address, `429` rate limited
+
+#### `POST /auth/verify`
+
+Submit the signed challenge. The service verifies the Ed25519 signature,
+consumes the one-time nonce, and returns a short-lived sender JWT with
+`sub` set to the signing address and `role` set to `sender`. The token expires
+after about 1 hour by default (`SENDER_TOKEN_TTL_SECONDS`). This route is rate
+limited.
+
+**Request**
+
+```json
+{
+  "address": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "signedChallenge": "AAAAAgAAAAB...base64-signed-transaction-xdr...AAAAAA=="
+}
+```
+
+**Response `201`**
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "expiresAt": "2026-12-22T11:00:00.000Z"
+}
+```
+
+**Errors:** `400` invalid request body, `401` invalid, expired, reused or
+address-mismatched challenge, `429` rate limited
 
 ## Accounts
 
@@ -491,15 +562,17 @@ and alert rules.
 ## Rate limits
 
 All routes sit behind a global throttler (`API_RATE_LIMIT`, default
-`100` requests / 60s). Two claim routes carry **explicitly tighter,
-route-level limits** because they accept raw bearer tokens and one of them
-moves funds:
+`100` requests / 60s). Claim and sender auth routes carry **explicitly
+tighter, route-level limits** because they accept raw bearer tokens, issue
+credentials or move funds:
 
-| Route                 | Limit            | Window | Rationale                        |
-| --------------------- | ---------------- | ------ | -------------------------------- |
-| `POST /claims/verify` | 10               | 60s    | Probe/endpoint-enumeration guard |
-| `POST /claims/redeem` | 5                | 60s    | Bearer-secret brute-force guard  |
-| everything else       | `API_RATE_LIMIT` | 60s    | App-wide default                 |
+| Route                  | Limit            | Window | Rationale                        |
+| ---------------------- | ---------------- | ------ | -------------------------------- |
+| `POST /auth/challenge` | 10               | 60s    | Challenge issuance rate limit    |
+| `POST /auth/verify`    | 5                | 60s    | Signature guessing guard         |
+| `POST /claims/verify`  | 10               | 60s    | Probe/endpoint-enumeration guard |
+| `POST /claims/redeem`  | 5                | 60s    | Bearer-secret brute-force guard  |
+| everything else        | `API_RATE_LIMIT` | 60s    | App-wide default                 |
 
 Exceeding a limit returns `429`. The redeem limit is the important one: a claim
 token is a bearer secret, so an attacker who can guess or replay tokens has a

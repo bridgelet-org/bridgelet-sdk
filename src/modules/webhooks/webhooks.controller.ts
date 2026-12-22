@@ -19,6 +19,8 @@ import {
 } from '@nestjs/swagger';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { JwtRole } from '../../common/guards/jwt-role.enum.js';
+import { Roles } from '../../common/guards/roles.decorator.js';
 import { WebhooksService } from './webhooks.service.js';
 import { CreateWebhookDto } from './dto/create-webhook.dto.js';
 import { UpdateWebhookDto } from './dto/update-webhook.dto.js';
@@ -28,6 +30,7 @@ import { WebhookResponseDto } from './dto/webhook-response.dto.js';
 @ApiBearerAuth()
 @Controller('webhooks')
 @UseGuards(ThrottlerGuard, JwtAuthGuard)
+@Roles(JwtRole.ADMIN)
 export class WebhooksController {
   constructor(private readonly webhooksService: WebhooksService) {}
 
