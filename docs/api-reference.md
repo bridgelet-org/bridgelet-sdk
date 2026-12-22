@@ -17,6 +17,7 @@ An OpenAPI/Swagger UI is also served by the running app (see
   - [`POST /accounts`](#post-accounts)
   - [`GET /accounts/:id`](#get-accountsid)
   - [`GET /accounts/:id/events`](#get-accountsidevents)
+  - [`POST /accounts/:id/claim-link`](#post-accountsidclaim-link)
   - [`GET /accounts`](#get-accounts)
   - [`CreateAccountDto.expiresIn`](#createaccountdtoexpiresin)
 - [Claims](#claims)
@@ -123,8 +124,9 @@ address-mismatched challenge, `429` rate limited
 
 ### `POST /accounts`
 
-Create an ephemeral escrow account. This is the only route that mints a claim
-token — see [Where the claim token comes from](#where-the-claim-token-comes-from).
+Create an ephemeral escrow account and mint its initial claim link. The
+claim token lifetime and rotation rules are described in
+[Where the claim token comes from](#where-the-claim-token-comes-from).
 
 **Request**
 
@@ -167,9 +169,10 @@ token — see [Where the claim token comes from](#where-the-claim-token-comes-fr
 }
 ```
 
-`claimUrl` is returned **exactly once**. Only a SHA-256 hash of the underlying
-claim token is persisted, so it cannot be retrieved later — store it at
-creation time.
+`claimUrl` is returned **exactly once per minted token**. Only a SHA-256 hash
+of the underlying claim token is persisted, so it cannot be retrieved later:
+store it when it is returned. Use `POST /accounts/:id/claim-link` to rotate an
+existing link.
 
 The ephemeral account's Stellar **secret key is never returned**. It is
 encrypted at rest and only decrypted in-memory at redemption time.
@@ -243,6 +246,35 @@ Event types are `created`, `contract_deployed`, `funded`, `claim_started`,
 removed, its reserve is merged, and its encrypted secret is cleared.
 `details` is sanitized before persistence: secrets, claim tokens, raw
 destinations, and IP addresses are redacted.
+
+### `POST /accounts/:id/claim-link`
+
+Rotate the claim link for an account. This mints a fresh claim token, replaces
+the stored `claimTokenHash`, and returns the new `claimUrl` once. The previous
+link is no longer valid after the request succeeds.
+
+Admin tokens can rotate any account; sender tokens can rotate only accounts
+they own. Unknown, soft-deleted, and another sender's accounts all return
+`404`. Rotating legacy rows with a null `senderAddress` is admin-only.
+
+Rotation is allowed only while the account status is `pending_payment` or
+`pending_claim`, and is serialized with claim redemption through a row lock.
+Other statuses (`initializing`, `claiming`, `partial_sweep`, `claimed`,
+`expired`, `failed`) return `409` with code `ACCOUNT_NOT_ROTATABLE` and leave
+the current link unchanged. The token and URL are never logged, and `GET`
+endpoints continue to return only a masked `claimUrl` placeholder.
+
+**Response `201`**
+
+```json
+{
+  "claimUrl": "https://bridgelet.app/claim/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+}
+```
+
+**Errors:** `401` missing/invalid API JWT, `404` unknown, soft-deleted, or not
+owned by the sender, `409` account status is not rotatable, `429` per-account
+rate limit exceeded (5 requests / 60s).
 
 ### `GET /accounts`
 
@@ -402,10 +434,12 @@ Fetch a recorded claim by its ID.
 > README's "Key Endpoints" table listed one; the endpoint does not exist in the
 > codebase and the table has been corrected.
 
-The claim token is minted as a side effect of `POST /accounts` and returned
-once, in that response's `claimUrl`. The end-user presents the token to
-`POST /claims/verify` and `POST /claims/redeem`; the service never re-issues
-it.
+The initial claim token is minted as a side effect of `POST /accounts` and
+returned once, in that response's `claimUrl`. The account owner or an admin can
+rotate it with `POST /accounts/:id/claim-link`, which returns a fresh
+`claimUrl` once and invalidates the previous link. The end-user presents the
+token to `POST /claims/verify` and `POST /claims/redeem`; the service never
+reveals a stored token through `GET` routes.
 
 ## Webhooks
 
@@ -574,19 +608,21 @@ and alert rules.
 ## Rate limits
 
 All routes sit behind a global throttler (`API_RATE_LIMIT`, default
-`100` requests / 60s). Claim and sender auth routes carry **explicitly
-tighter, route-level limits** because they accept raw bearer tokens, issue
-credentials or move funds:
+`100` requests / 60s). Claim, claim-link rotation and sender auth routes carry
+**explicitly tighter, route-level limits** because they accept raw bearer
+tokens, issue credentials or move funds:
 
-| Route                  | Limit            | Window | Rationale                        |
-| ---------------------- | ---------------- | ------ | -------------------------------- |
-| `POST /auth/challenge` | 10               | 60s    | Challenge issuance rate limit    |
-| `POST /auth/verify`    | 5                | 60s    | Signature guessing guard         |
-| `POST /claims/verify`  | 10               | 60s    | Probe/endpoint-enumeration guard |
-| `POST /claims/redeem`  | 5                | 60s    | Bearer-secret brute-force guard  |
-| everything else        | `API_RATE_LIMIT` | 60s    | App-wide default                 |
+| Route                           | Limit            | Window | Rationale                        |
+| ------------------------------- | ---------------- | ------ | -------------------------------- |
+| `POST /auth/challenge`          | 10               | 60s    | Challenge issuance rate limit    |
+| `POST /auth/verify`             | 5                | 60s    | Signature guessing guard         |
+| `POST /claims/verify`           | 10               | 60s    | Probe/endpoint-enumeration guard |
+| `POST /claims/redeem`           | 5                | 60s    | Bearer-secret brute-force guard  |
+| `POST /accounts/:id/claim-link` | 5                | 60s    | Per-account rotation abuse guard |
+| everything else                 | `API_RATE_LIMIT` | 60s    | App-wide default                 |
 
-Exceeding a limit returns `429`. The redeem limit is the important one: a claim
+The claim-link rotation limit is tracked per account ID. Exceeding a limit
+returns `429`. The redeem limit is the important one: a claim
 token is a bearer secret, so an attacker who can guess or replay tokens has a
 direct path to on-chain funds. Clients should treat `429` as retryable with
 backoff, and should not retry a redemption more than a handful of times.

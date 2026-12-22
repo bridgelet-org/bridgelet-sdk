@@ -16,17 +16,27 @@ import {
   ApiQuery,
   ApiBody,
 } from '@nestjs/swagger';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { AccountsService } from './accounts.service.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { AccountResponseDto } from './dto/account-response.dto.js';
 import { AccountsListResponseDto } from './dto/accounts-list-response.dto.js';
+import { ClaimLinkResponseDto } from './dto/claim-link-response.dto.js';
 import { AccountStatus } from './enums/account-status.enum.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import type { AuthenticatedRequest } from '../../common/guards/jwt-auth.guard.js';
 import { JwtRole } from '../../common/guards/jwt-role.enum.js';
 import { Roles } from '../../common/guards/roles.decorator.js';
 import { AccountEventResponseDto } from '../account-events/dto/account-event-response.dto.js';
+
+function claimLinkRateLimitTracker(req: Record<string, unknown>): string {
+  const params = req.params as { id?: unknown } | undefined;
+  if (typeof params?.id === 'string' && params.id.length > 0) {
+    return `account:${params.id}`;
+  }
+  const ip = typeof req.ip === 'string' ? req.ip : 'unknown';
+  return `ip:${ip}`;
+}
 
 @ApiTags('accounts')
 @ApiBearerAuth()
@@ -120,6 +130,49 @@ export class AccountsController {
     @Req() request?: AuthenticatedRequest,
   ): Promise<AccountEventResponseDto[]> {
     return this.accountsService.findEvents(id, request?.user);
+  }
+
+  @Post(':id/claim-link')
+  @Roles(JwtRole.ADMIN, JwtRole.SENDER)
+  @Throttle({
+    default: {
+      limit: 5,
+      ttl: 60000,
+      getTracker: claimLinkRateLimitTracker,
+    },
+  })
+  @ApiOperation({
+    summary: 'Rotate an account claim link',
+    description:
+      'Generates a fresh claim link for an account and invalidates the previous link. ' +
+      'Sender tokens may rotate only accounts they own; admin tokens may rotate any account. ' +
+      'Only accounts in pending_payment or pending_claim status can rotate their claim link. ' +
+      'The returned claimUrl is shown once and is never exposed by GET endpoints.',
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Claim link rotated successfully',
+    type: ClaimLinkResponseDto,
+  })
+  @ApiResponse({ status: 401, description: 'Authentication required' })
+  @ApiResponse({
+    status: 404,
+    description: 'Account not found or not owned by the sender',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Account status does not allow claim link rotation (code: ACCOUNT_NOT_ROTATABLE)',
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Rate limit exceeded for this account',
+  })
+  public async rotateClaimLink(
+    @Param('id') id: string,
+    @Req() request?: AuthenticatedRequest,
+  ): Promise<ClaimLinkResponseDto> {
+    return this.accountsService.rotateClaimLink(id, request?.user);
   }
 
   @Get()
