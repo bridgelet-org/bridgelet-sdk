@@ -45,10 +45,11 @@
     "@nestjs/swagger": "^11.2.4",
     "@nestjs/throttler": "^6.5.0",
     "@nestjs/typeorm": "^11.0.0",
-    "@opentelemetry/api": "1.9.0",
-    "@opentelemetry/auto-instrumentations-node": "0.77.0",
-    "@opentelemetry/exporter-trace-otlp-grpc": "0.219.0",
-    "@opentelemetry/sdk-node": "0.219.0",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/auto-instrumentations-node": "0.85.0",
+    "@opentelemetry/core": "3.2.0",
+    "@opentelemetry/exporter-trace-otlp-grpc": "0.303.0",
+    "@opentelemetry/sdk-node": "0.303.0",
     "@stellar/stellar-sdk": "17.2.1",
     "@willsoto/nestjs-prometheus": "^6.1.0",
     "axios": "^1.13.2",
@@ -98,6 +99,9 @@
     "tsconfig-paths": "^4.2.0",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.20.0"
+  },
+  "overrides": {
+    "@opentelemetry/propagator-jaeger": "^2.9.0"
   },
   "jest": {
     "moduleFileExtensions": [
