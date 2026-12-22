@@ -5,6 +5,7 @@ import {
   Body,
   Param,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -22,6 +23,7 @@ import { AccountResponseDto } from './dto/account-response.dto.js';
 import { AccountsListResponseDto } from './dto/accounts-list-response.dto.js';
 import { AccountStatus } from './enums/account-status.enum.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import type { AuthenticatedRequest } from '../../common/guards/jwt-auth.guard.js';
 import { JwtRole } from '../../common/guards/jwt-role.enum.js';
 import { Roles } from '../../common/guards/roles.decorator.js';
 import { AccountEventResponseDto } from '../account-events/dto/account-event-response.dto.js';
@@ -41,7 +43,9 @@ export class AccountsController {
       'Creates a temporary Stellar escrow account for fund holding. ' +
       'This is NOT a user wallet — it is an ephemeral account that will be ' +
       'swept to a destination address upon claim or expire after the set duration. ' +
-      'Returns claim URL for the recipient to access funds.',
+      'Returns claim URL for the recipient to access funds. ' +
+      'Sender tokens must use their own address as fundingSource; the account is ' +
+      'recorded as owned by the token subject.',
   })
   @ApiResponse({
     status: 201,
@@ -58,8 +62,9 @@ export class AccountsController {
   @ApiBody({ type: CreateAccountDto })
   public async create(
     @Body() createAccountDto: CreateAccountDto,
+    @Req() request?: AuthenticatedRequest,
   ): Promise<AccountResponseDto> {
-    return this.accountsService.create(createAccountDto);
+    return this.accountsService.create(createAccountDto, request?.user);
   }
 
   @Get(':id')
@@ -83,8 +88,11 @@ export class AccountsController {
     description:
       'Rate limit exceeded — requests are throttled to protect funding flows',
   })
-  public async findOne(@Param('id') id: string): Promise<AccountResponseDto> {
-    return this.accountsService.findOne(id);
+  public async findOne(
+    @Param('id') id: string,
+    @Req() request?: AuthenticatedRequest,
+  ): Promise<AccountResponseDto> {
+    return this.accountsService.findOne(id, request?.user);
   }
 
   @Get(':id/events')
@@ -109,16 +117,18 @@ export class AccountsController {
   })
   public async findEvents(
     @Param('id') id: string,
+    @Req() request?: AuthenticatedRequest,
   ): Promise<AccountEventResponseDto[]> {
-    return this.accountsService.findEvents(id);
+    return this.accountsService.findEvents(id, request?.user);
   }
 
   @Get()
-  @Roles(JwtRole.ADMIN)
+  @Roles(JwtRole.ADMIN, JwtRole.SENDER)
   @ApiOperation({
-    summary: 'List ephemeral accounts (Admin)',
+    summary: 'List ephemeral accounts',
     description:
-      'Administrative endpoint for listing all ephemeral accounts with optional filtering. ' +
+      'Lists ephemeral accounts with optional filtering. Admin tokens see all accounts; ' +
+      'sender tokens see only accounts owned by their token subject. ' +
       'Supports filtering by status and offset-based pagination using limit/offset. ' +
       'Maximum 100 records per request.',
   })
@@ -165,7 +175,11 @@ export class AccountsController {
     @Query('status') status?: AccountStatus,
     @Query('limit') limit = 50,
     @Query('offset') offset = 0,
+    @Req() request?: AuthenticatedRequest,
   ): Promise<AccountsListResponseDto> {
-    return this.accountsService.findAll({ status, limit, offset });
+    return this.accountsService.findAll(
+      { status, limit, offset },
+      request?.user,
+    );
   }
 }

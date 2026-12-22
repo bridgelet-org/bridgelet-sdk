@@ -14,9 +14,20 @@ import { AccountLatencyMetricsProvider } from './providers/account-latency-metri
 import { KmsKeyProvider } from '../../common/crypto/kms-key.provider.js';
 import { Registry, register } from 'prom-client';
 import { AccountEventsProvider } from '../account-events/providers/account-events.provider.js';
+import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard.js';
+import { JwtRole } from '../../common/guards/jwt-role.enum.js';
 
 const VALID_KEY = 'G' + 'A'.repeat(55);
 const VALID_KEY2 = 'G' + 'B'.repeat(55);
+const ADMIN_USER: AuthenticatedUser = { role: JwtRole.ADMIN };
+const SENDER_A: AuthenticatedUser = {
+  role: JwtRole.SENDER,
+  sub: VALID_KEY2,
+};
+const SENDER_B: AuthenticatedUser = {
+  role: JwtRole.SENDER,
+  sub: VALID_KEY,
+};
 // #811: contract ID of the instance deployed for one account
 const DEPLOYED_CONTRACT_ID =
   'CBVSQFKKFONF6MPNQSZYEXGIHLFEFT3QLNNW2XTFE3PMADLSRDVBC552';
@@ -72,6 +83,7 @@ function makeAccount(overrides: Partial<Account> = {}): Account {
     publicKey: VALID_KEY,
     secretKeyEncrypted: 'enc',
     fundingSource: VALID_KEY2,
+    senderAddress: null,
     amount: '100',
     asset: 'native',
     status: AccountStatus.PENDING_PAYMENT,
@@ -168,6 +180,37 @@ describe('AccountsService', () => {
       expect(result.publicKey).toBe(VALID_KEY);
       expect(result.txHash).toBe('txhash-abc');
       expect(result.status).toBe(AccountStatus.PENDING_PAYMENT);
+    });
+
+    it('records senderAddress from the authenticated sender token subject', async () => {
+      setupCreateSuccess();
+
+      await service.create(dto, SENDER_A);
+
+      expect(mockRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fundingSource: VALID_KEY2,
+          senderAddress: VALID_KEY2,
+        }),
+      );
+    });
+
+    it('leaves senderAddress null for an admin token without a subject', async () => {
+      setupCreateSuccess();
+
+      await service.create(dto, ADMIN_USER);
+
+      expect(mockRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ senderAddress: null }),
+      );
+    });
+
+    it('rejects a sender whose fundingSource differs from the token subject', async () => {
+      await expect(service.create(dto, SENDER_B)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockStellarService.generateKeypair).not.toHaveBeenCalled();
+      expect(mockRepo.save).not.toHaveBeenCalled();
     });
 
     it('persists the contract ID returned by the deployment', async () => {
@@ -365,6 +408,50 @@ describe('AccountsService', () => {
 
       expect(result.claimUrl).toContain('***');
     });
+
+    it('scopes sender reads to their own accounts and returns 404 for another sender account', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+
+      await expect(service.findOne('uuid-b', SENDER_A)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockRepo.findOne).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: 'uuid-b',
+          senderAddress: VALID_KEY2,
+        }),
+      });
+    });
+
+    it('returns own accounts to a sender', async () => {
+      mockRepo.findOne.mockResolvedValue(
+        makeAccount({ id: 'uuid-a', senderAddress: VALID_KEY2 }),
+      );
+
+      const result = await service.findOne('uuid-a', SENDER_A);
+
+      expect(result.accountId).toBe('uuid-a');
+      expect(mockRepo.findOne).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: 'uuid-a',
+          senderAddress: VALID_KEY2,
+        }),
+      });
+    });
+
+    it('keeps legacy rows with null senderAddress readable by admins', async () => {
+      mockRepo.findOne.mockResolvedValue(
+        makeAccount({ id: 'legacy', senderAddress: null }),
+      );
+
+      const result = await service.findOne('legacy', ADMIN_USER);
+
+      expect(result.accountId).toBe('legacy');
+      const call = mockRepo.findOne.mock.calls[0][0] as {
+        where: Record<string, unknown>;
+      };
+      expect(call.where).not.toHaveProperty('senderAddress');
+    });
   });
 
   // ─── findAll ─────────────────────────────────────────────────────────────
@@ -389,6 +476,22 @@ describe('AccountsService', () => {
       await expect(service.findEvents('missing-id')).rejects.toThrow(
         NotFoundException,
       );
+      expect(mockAccountEventsProvider.findByAccountId).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 for events of another sender account', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+
+      await expect(service.findEvents('uuid-b', SENDER_A)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockRepo.findOne).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: 'uuid-b',
+          senderAddress: VALID_KEY2,
+        }),
+        select: ['id'],
+      });
       expect(mockAccountEventsProvider.findByAccountId).not.toHaveBeenCalled();
     });
   });
@@ -452,6 +555,33 @@ describe('AccountsService', () => {
 
       expect(result.total).toBe(0);
       expect(result.accounts).toHaveLength(0);
+    });
+
+    it('filters sender listings to their own accounts and preserves total', async () => {
+      const owned = makeAccount({ senderAddress: VALID_KEY2 });
+      const qb = makeQueryBuilder([owned], 1);
+      mockRepo.createQueryBuilder.mockReturnValue(qb);
+
+      const result = await service.findAll({ limit: 50, offset: 0 }, SENDER_A);
+
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        'account.senderAddress = :senderAddress',
+        { senderAddress: VALID_KEY2 },
+      );
+      expect(result.accounts).toHaveLength(1);
+      expect(result.total).toBe(1);
+    });
+
+    it('does not apply a sender filter for admin listings', async () => {
+      const qb = makeQueryBuilder([], 0);
+      mockRepo.createQueryBuilder.mockReturnValue(qb);
+
+      await service.findAll({ limit: 50, offset: 0 }, ADMIN_USER);
+
+      expect(qb.andWhere).not.toHaveBeenCalledWith(
+        'account.senderAddress = :senderAddress',
+        expect.anything(),
+      );
     });
   });
 });

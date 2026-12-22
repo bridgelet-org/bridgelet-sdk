@@ -49,6 +49,10 @@ export class Account {
   @Column({ type: 'varchar', length: 56 })
   fundingSource: string;
 
+  @Column({ type: 'varchar', length: 56, nullable: true })
+  @Index('IDX_accounts_senderAddress')
+  senderAddress: string | null;
+
   @Column({ type: 'decimal', precision: 18, scale: 7 })
   amount: string;
 

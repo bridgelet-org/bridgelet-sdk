@@ -215,10 +215,12 @@ files, a change to an index means a change there too.
 | `IDX_accounts_status_createdAt` | `status`, `createdAt` | `…006000` | **SchedulerService.runInitializingCleanup()** — `status = 'initializing' AND createdAt < <cutoff>` (TypeORM `LessThan`).                                                                                                                                 |
 | `IDX_accounts_createdAt`        | `createdAt`           | `…006000` | No production caller today: audit / time-boxed reporting range scans. Least load-bearing of the high-traffic set.                                                                                                                                        |
 | `IDX_accounts_deletedAt`        | `deletedAt`           | `…008000` | Soft-delete predicate (`deletedAt IS NULL`) that TypeORM appends to every `find()` / `findOne()`, including `AccountsService.findOne()`.                                                                                                                 |
+| `IDX_accounts_senderAddress`    | `senderAddress`       | `…013000` | Sender ownership scoping in `AccountsService.findAll()` (`GET /accounts` for sender tokens); also supports owner-scoped reads.                                                                                                                          |
 
 `…NNNNNN` abbreviates the migration timestamp prefix; the full names are
-`1718100000000-CreateAccountsTable`, `1718100006000-AddHighTrafficIndexes`
-and `1718100008000-AddDeletedAtToAccountsTable`.
+`1718100000000-CreateAccountsTable`, `1718100006000-AddHighTrafficIndexes`,
+`1718100008000-AddDeletedAtToAccountsTable` and
+`1718100013000-AddSenderAddressToAccounts`.
 
 The three indexes from `1718100006000-AddHighTrafficIndexes` are the ones most
 likely to be dropped by mistake: `IDX_accounts_status_expiresAt` serves **two**
