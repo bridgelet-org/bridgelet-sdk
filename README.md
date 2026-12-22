@@ -337,8 +337,11 @@ See [Database Schema Documentation](./docs/database-schema.md)
 # Run tests
 npm run test
 
-# Run e2e tests
+# Run e2e tests (embedded PostgreSQL; the npm script enables Jest ESM support)
 npm run test:e2e
+
+# Run only the issue #1285 authorization regression suite
+npm run test:e2e -- authorization.e2e-spec.ts --runInBand
 
 # Lint
 npm run lint

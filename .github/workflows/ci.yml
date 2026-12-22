@@ -51,5 +51,8 @@ jobs:
       - name: Unit Tests
         run: npm run test
 
+      - name: Authorization E2E Tests
+        run: npm run test:e2e -- authorization.e2e-spec.ts --runInBand
+
       - name: Build Verification
         run: npm run build
