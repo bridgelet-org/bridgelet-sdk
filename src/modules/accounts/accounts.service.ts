@@ -1,14 +1,22 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, IsNull, Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import {
+  DataSource,
+  EntityManager,
+  FindOptionsWhere,
+  IsNull,
+  Repository,
+} from 'typeorm';
 import { Account } from './entities/account.entity.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { AccountResponseDto } from './dto/account-response.dto.js';
+import { ClaimLinkResponseDto } from './dto/claim-link-response.dto.js';
 import { StellarService } from '../stellar/stellar.service.js';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
@@ -134,6 +142,7 @@ export class AccountsService {
     private latencyMetrics: AccountLatencyMetricsProvider,
     private kmsKeyProvider: KmsKeyProvider,
     private accountEventsProvider: AccountEventsProvider,
+    @InjectDataSource() private dataSource: DataSource,
   ) {}
 
   public async create(
@@ -161,10 +170,7 @@ export class AccountsService {
     const claimToken = this.generateClaimToken(ephemeralKeypair.publicKey());
 
     // Hash claim token for storage
-    const claimTokenHash = crypto
-      .createHash('sha256')
-      .update(claimToken)
-      .digest('hex');
+    const claimTokenHash = this.hashClaimToken(claimToken);
 
     // Derive combined asset string from asset_code + asset_issuer when provided
     const asset =
@@ -333,6 +339,60 @@ export class AccountsService {
     return this.mapToResponseDto(account);
   }
 
+  public async rotateClaimLink(
+    id: string,
+    user: AuthenticatedUser = DEFAULT_ADMIN_USER,
+  ): Promise<ClaimLinkResponseDto> {
+    const claimUrl = await this.dataSource.transaction(
+      async (manager: EntityManager) => {
+        const query = manager
+          .createQueryBuilder(Account, 'account')
+          .setLock('pessimistic_write')
+          .where('account.id = :id', { id })
+          .andWhere('account.deletedAt IS NULL');
+
+        if (user.role !== JwtRole.ADMIN) {
+          if (!user.sub) {
+            return null;
+          }
+          query.andWhere('account.senderAddress = :senderAddress', {
+            senderAddress: user.sub,
+          });
+        }
+
+        const account = await query.getOne();
+        if (!account) {
+          return null;
+        }
+
+        if (
+          account.status !== AccountStatus.PENDING_PAYMENT &&
+          account.status !== AccountStatus.PENDING_CLAIM
+        ) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: 'ACCOUNT_NOT_ROTATABLE',
+            errorCode: 'ACCOUNT_NOT_ROTATABLE',
+            message: `Claim link cannot be rotated while account is ${account.status}`,
+          });
+        }
+
+        const claimToken = this.generateClaimToken(account.publicKey);
+        await manager.update(Account, account.id, {
+          claimTokenHash: this.hashClaimToken(claimToken),
+        });
+
+        return this.generateClaimUrl(claimToken);
+      },
+    );
+
+    if (claimUrl === null) {
+      throw new NotFoundException(`Account ${id} not found`);
+    }
+
+    return { claimUrl };
+  }
+
   public async findEvents(
     id: string,
     user: AuthenticatedUser = DEFAULT_ADMIN_USER,
@@ -406,6 +466,10 @@ export class AccountsService {
     return code === 'native' ? 'XLM' : code;
   }
 
+  private hashClaimToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
   private generateClaimToken(publicKey: string): string {
     /**
      * generateClaimToken
@@ -428,7 +492,7 @@ export class AccountsService {
 
     return this.jwtService.sign(
       { publicKey, type: 'claim' },
-      { expiresIn: `${expiry}s` },
+      { expiresIn: `${expiry}s`, jwtid: crypto.randomUUID() },
     );
   }
 

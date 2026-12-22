@@ -289,6 +289,7 @@ POST /auth/verify # Verify signed challenge and return a sender JWT
 POST /accounts # Create ephemeral account (also returns the claim token)
 GET /accounts/:id # Get account details
 GET /accounts/:id/events # Get the account lifecycle audit trail
+POST /accounts/:id/claim-link # Rotate and return a fresh claim link (owner or admin)
 GET /accounts # List accounts (admin, paginated)
 POST /claims/verify # Check a claim token is still valid
 POST /claims/redeem # Redeem claim and sweep funds
@@ -301,7 +302,8 @@ DELETE /webhooks/:id # Soft-delete (deactivate) a webhook subscription
 Full request/response documentation: [API Reference](./docs/api-reference.md)
 
 > There is no `POST /claims/initiate` endpoint. The claim token is minted by
-> `POST /accounts` and returned once, in that response's `claimUrl`.
+> `POST /accounts` and returned once, in that response's `claimUrl`. Use
+> `POST /accounts/:id/claim-link` to rotate it; the previous link stops working.
 
 ## Account Reclamation
 

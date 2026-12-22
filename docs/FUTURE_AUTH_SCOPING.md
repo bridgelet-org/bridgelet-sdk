@@ -5,14 +5,14 @@
 > `src/modules/accounts/`. Track implementation of the design below as its
 > own issue when work on it starts.
 
-**Status:** Partially implemented. Sender wallet scoping is live (#1282 and
-#1283): `JwtAuthGuard` distinguishes `admin` and `sender` API tokens and
-attaches `{ sub, role }` to the request. `AccountsController` and
+**Status:** Partially implemented. Sender wallet scoping is live (#1282,
+#1283 and #1284): `JwtAuthGuard` distinguishes `admin` and `sender` API tokens
+and attaches `{ sub, role }` to the request. `AccountsController` and
 `AccountsService` use that actor to enforce ownership on accounts. The wider
 per-integrator isolation design below (dedicated integrator identities and
 revocation) is still not implemented.
 
-## Implemented sender scoping (#1282, #1283)
+## Implemented sender scoping (#1282, #1283, #1284)
 
 - `JwtAuthGuard` requires `type: "api"`, validates `role`, and requires sender
   tokens to carry a valid Stellar address in `sub`. Legacy tokens without a
@@ -25,6 +25,9 @@ revocation) is still not implemented.
 - `GET /accounts/:id` and `GET /accounts/:id/events` return `404` when a sender
   asks for another sender's account. Rows created before `senderAddress` existed
   have `NULL` in that column and remain admin-only.
+- `POST /accounts/:id/claim-link` rotates claim links only for the owning sender
+  or an admin. Other senders and unknown accounts return `404`; statuses that
+  cannot be rotated return `409` with code `ACCOUNT_NOT_ROTATABLE`.
 - `/claims/*` is unchanged: claim tokens remain the credential for those routes
   and do not use sender ownership scoping.
 

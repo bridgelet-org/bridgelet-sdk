@@ -1,8 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
+import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import * as crypto from 'crypto';
 import { getToken } from '@willsoto/nestjs-prometheus';
 import { AccountsService } from './accounts.service.js';
 import { Account } from './entities/account.entity.js';
@@ -45,7 +51,16 @@ const mockStellarService = {
 };
 
 const mockJwtService = {
-  sign: jest.fn().mockReturnValue('mock-jwt-token'),
+  sign: jest.fn(
+    (
+      _payload: { publicKey: string; type: string },
+      options?: { jwtid?: string },
+    ) => `mock-jwt-token-${options?.jwtid ?? 'none'}`,
+  ),
+};
+
+const mockDataSource = {
+  transaction: jest.fn(),
 };
 
 const mockConfigService = {
@@ -137,6 +152,10 @@ describe('AccountsService', () => {
         {
           provide: Registry,
           useValue: register,
+        },
+        {
+          provide: getDataSourceToken(),
+          useValue: mockDataSource,
         },
       ],
     }).compile();
@@ -493,6 +512,217 @@ describe('AccountsService', () => {
         select: ['id'],
       });
       expect(mockAccountEventsProvider.findByAccountId).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('rotateClaimLink', () => {
+    function setupRotation(account: Account | null) {
+      const queryBuilder = {
+        setLock: jest.fn(),
+        where: jest.fn(),
+        andWhere: jest.fn(),
+        getOne: jest.fn().mockResolvedValue(account),
+      };
+      queryBuilder.setLock.mockReturnValue(queryBuilder);
+      queryBuilder.where.mockReturnValue(queryBuilder);
+      queryBuilder.andWhere.mockReturnValue(queryBuilder);
+
+      const manager = {
+        createQueryBuilder: jest.fn().mockReturnValue(queryBuilder),
+        update: jest.fn().mockResolvedValue(undefined),
+      };
+
+      mockDataSource.transaction.mockImplementation(
+        async (callback: (m: typeof manager) => Promise<unknown>) =>
+          callback(manager),
+      );
+
+      return { queryBuilder, manager };
+    }
+
+    function hashOf(token: string): string {
+      return crypto.createHash('sha256').update(token).digest('hex');
+    }
+
+    it('issues a fresh link to the owner and replaces the stored hash under a row lock', async () => {
+      const originalHash = 'a'.repeat(64);
+      const account = makeAccount({
+        id: 'uuid-owned',
+        senderAddress: VALID_KEY2,
+        claimTokenHash: originalHash,
+      });
+      const { queryBuilder, manager } = setupRotation(account);
+
+      const result = await service.rotateClaimLink('uuid-owned', SENDER_A);
+
+      expect(queryBuilder.setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(queryBuilder.where).toHaveBeenCalledWith('account.id = :id', {
+        id: 'uuid-owned',
+      });
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        'account.deletedAt IS NULL',
+      );
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        'account.senderAddress = :senderAddress',
+        { senderAddress: VALID_KEY2 },
+      );
+
+      const token = result.claimUrl.split('/c/')[1];
+      const storedHash = manager.update.mock.calls[0][2]?.claimTokenHash;
+      expect(manager.update).toHaveBeenCalledWith(Account, 'uuid-owned', {
+        claimTokenHash: hashOf(token),
+      });
+      expect(storedHash).not.toBe(originalHash);
+      expect(mockJwtService.sign).toHaveBeenCalledWith(
+        { publicKey: VALID_KEY, type: 'claim' },
+        { expiresIn: '2592000s', jwtid: expect.any(String) },
+      );
+    });
+
+    it('allows rotation for pending_claim accounts', async () => {
+      const account = makeAccount({
+        id: 'uuid-claimable',
+        senderAddress: VALID_KEY2,
+        status: AccountStatus.PENDING_CLAIM,
+      });
+      const { manager } = setupRotation(account);
+
+      const result = await service.rotateClaimLink('uuid-claimable', SENDER_A);
+
+      expect(result.claimUrl).toContain('https://claim.bridgelet.io/c/');
+      expect(manager.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps only the most recent link working across consecutive rotations', async () => {
+      const account = makeAccount({
+        id: 'uuid-twice',
+        senderAddress: VALID_KEY2,
+        claimTokenHash: 'old-hash',
+      });
+      const { manager } = setupRotation(account);
+
+      const first = await service.rotateClaimLink('uuid-twice', SENDER_A);
+      const second = await service.rotateClaimLink('uuid-twice', SENDER_A);
+
+      const firstToken = first.claimUrl.split('/c/')[1];
+      const secondToken = second.claimUrl.split('/c/')[1];
+      const firstHash = manager.update.mock.calls[0][2]?.claimTokenHash;
+      const secondHash = manager.update.mock.calls[1][2]?.claimTokenHash;
+
+      expect(firstToken).not.toBe(secondToken);
+      expect(firstHash).toBe(hashOf(firstToken));
+      expect(secondHash).toBe(hashOf(secondToken));
+      expect(secondHash).not.toBe(firstHash);
+    });
+
+    it.each([
+      AccountStatus.INITIALIZING,
+      AccountStatus.CLAIMING,
+      AccountStatus.PARTIAL_SWEEP,
+      AccountStatus.CLAIMED,
+      AccountStatus.EXPIRED,
+      AccountStatus.FAILED,
+    ])('refuses rotation while account is %s', async (status) => {
+      const account = makeAccount({
+        id: 'uuid-not-rotatable',
+        senderAddress: VALID_KEY2,
+        status,
+        claimTokenHash: 'unchanged-hash',
+      });
+      const { manager } = setupRotation(account);
+
+      const error = await service
+        .rotateClaimLink('uuid-not-rotatable', SENDER_A)
+        .catch((err: unknown) => err);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getStatus()).toBe(409);
+      expect((error as ConflictException).getResponse()).toEqual(
+        expect.objectContaining({
+          code: 'ACCOUNT_NOT_ROTATABLE',
+          errorCode: 'ACCOUNT_NOT_ROTATABLE',
+        }),
+      );
+      expect(manager.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 for an unknown or foreign account without updating it', async () => {
+      const { queryBuilder, manager } = setupRotation(null);
+
+      await expect(
+        service.rotateClaimLink('uuid-missing', SENDER_A),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        'account.senderAddress = :senderAddress',
+        { senderAddress: VALID_KEY2 },
+      );
+      expect(manager.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 for a sender token without a subject', async () => {
+      const { queryBuilder, manager } = setupRotation(
+        makeAccount({ id: 'uuid-owned', senderAddress: VALID_KEY2 }),
+      );
+
+      await expect(
+        service.rotateClaimLink('uuid-owned', { role: JwtRole.SENDER }),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(queryBuilder.getOne).not.toHaveBeenCalled();
+      expect(manager.update).not.toHaveBeenCalled();
+    });
+
+    it('lets admins rotate legacy accounts without sender scoping', async () => {
+      const account = makeAccount({
+        id: 'legacy',
+        senderAddress: null,
+      });
+      const { queryBuilder, manager } = setupRotation(account);
+
+      const result = await service.rotateClaimLink('legacy', ADMIN_USER);
+
+      expect(result.claimUrl).toContain('/c/');
+      expect(queryBuilder.andWhere).not.toHaveBeenCalledWith(
+        'account.senderAddress = :senderAddress',
+        expect.anything(),
+      );
+      expect(manager.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not log the claim token or claim URL', async () => {
+      const account = makeAccount({
+        id: 'uuid-log-check',
+        senderAddress: VALID_KEY2,
+      });
+      setupRotation(account);
+      const logSpies = (
+        ['log', 'warn', 'error', 'debug', 'verbose'] as const
+      ).map((method) =>
+        jest
+          .spyOn(Logger.prototype, method)
+          .mockImplementation(() => undefined),
+      );
+
+      try {
+        const result = await service.rotateClaimLink(
+          'uuid-log-check',
+          SENDER_A,
+        );
+        const token = result.claimUrl.split('/c/')[1];
+        const lines = logSpies.flatMap((spy) =>
+          spy.mock.calls.map((args) =>
+            args.map((arg) => JSON.stringify(arg) ?? String(arg)).join(' '),
+          ),
+        );
+
+        expect(lines.some((line) => line.includes(token))).toBe(false);
+        expect(lines.some((line) => line.includes(result.claimUrl))).toBe(
+          false,
+        );
+      } finally {
+        logSpies.forEach((spy) => spy.mockRestore());
+      }
     });
   });
 

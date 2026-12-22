@@ -23,6 +23,7 @@ const mockAccountsService = {
   create: jest.fn(),
   findOne: jest.fn(),
   findEvents: jest.fn(),
+  rotateClaimLink: jest.fn(),
   findAll: jest.fn(),
 };
 
@@ -135,6 +136,62 @@ describe('AccountsController', () => {
         senderRequest.user,
       );
       expect(result).toBe(response);
+    });
+  });
+
+  describe('rotateClaimLink', () => {
+    it('delegates to accountsService.rotateClaimLink with the sender actor', async () => {
+      const response = {
+        claimUrl: 'https://claim.bridgelet.io/c/fresh-token',
+      };
+      mockAccountsService.rotateClaimLink.mockResolvedValue(response);
+
+      const result = await controller.rotateClaimLink('uuid-1', senderRequest);
+
+      expect(mockAccountsService.rotateClaimLink).toHaveBeenCalledWith(
+        'uuid-1',
+        senderRequest.user,
+      );
+      expect(result).toBe(response);
+    });
+
+    it('delegates to accountsService.rotateClaimLink with the admin actor', async () => {
+      const response = {
+        claimUrl: 'https://claim.bridgelet.io/c/fresh-token',
+      };
+      mockAccountsService.rotateClaimLink.mockResolvedValue(response);
+
+      await controller.rotateClaimLink('uuid-1', adminRequest);
+
+      expect(mockAccountsService.rotateClaimLink).toHaveBeenCalledWith(
+        'uuid-1',
+        adminRequest.user,
+      );
+    });
+
+    it('configures a tighter per-account rate-limit tracker', () => {
+      const tracker = Reflect.getMetadata(
+        'THROTTLER:TRACKERdefault',
+        AccountsController.prototype.rotateClaimLink,
+      ) as (req: Record<string, unknown>) => string;
+      const limit = Reflect.getMetadata(
+        'THROTTLER:LIMITdefault',
+        AccountsController.prototype.rotateClaimLink,
+      ) as number;
+      const ttl = Reflect.getMetadata(
+        'THROTTLER:TTLdefault',
+        AccountsController.prototype.rotateClaimLink,
+      ) as number;
+
+      expect(limit).toBe(5);
+      expect(ttl).toBe(60000);
+      expect(tracker({ params: { id: 'uuid-a' }, ip: '1.1.1.1' })).toBe(
+        'account:uuid-a',
+      );
+      expect(tracker({ params: { id: 'uuid-b' }, ip: '1.1.1.1' })).toBe(
+        'account:uuid-b',
+      );
+      expect(tracker({ ip: '1.1.1.1' })).toBe('ip:1.1.1.1');
     });
   });
 
