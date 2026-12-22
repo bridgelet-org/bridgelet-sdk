@@ -19,6 +19,9 @@ describe('app.config', () => {
     delete process.env.JWT_SECRET;
     delete process.env.CLAIM_TOKEN_EXPIRY;
     delete process.env.LOG_LEVEL;
+    delete process.env.AUTH_CHALLENGE_TTL_SECONDS;
+    delete process.env.SENDER_TOKEN_TTL_SECONDS;
+    delete process.env.AUTH_DOMAIN;
   });
 
   afterEach(() => {
@@ -26,6 +29,9 @@ describe('app.config', () => {
     delete process.env.NODE_ENV;
     delete process.env.JWT_SECRET;
     delete process.env.CLAIM_TOKEN_EXPIRY;
+    delete process.env.AUTH_CHALLENGE_TTL_SECONDS;
+    delete process.env.SENDER_TOKEN_TTL_SECONDS;
+    delete process.env.AUTH_DOMAIN;
   });
 
   it('returns defaults when env vars are not set', async () => {
@@ -61,6 +67,25 @@ describe('app.config', () => {
     const mod = await import('./app.config.js');
     const config = (mod.default as unknown as ConfigFactory)();
     expect(config.claimTokenExpiry).toBe(86400);
+  });
+
+  it('defaults sender auth challenge and token settings', async () => {
+    const mod = await import('./app.config.js');
+    const config = (mod.default as unknown as ConfigFactory)();
+    expect(config.authChallengeTtlSeconds).toBe(300);
+    expect(config.senderTokenTtlSeconds).toBe(3600);
+    expect(config.authDomain).toBe('bridgelet.io');
+  });
+
+  it('reads sender auth settings from the environment when set', async () => {
+    process.env.AUTH_CHALLENGE_TTL_SECONDS = '120';
+    process.env.SENDER_TOKEN_TTL_SECONDS = '1800';
+    process.env.AUTH_DOMAIN = 'sdk.example.com';
+    const mod = await import('./app.config.js');
+    const config = (mod.default as unknown as ConfigFactory)();
+    expect(config.authChallengeTtlSeconds).toBe(120);
+    expect(config.senderTokenTtlSeconds).toBe(1800);
+    expect(config.authDomain).toBe('sdk.example.com');
   });
 });
 

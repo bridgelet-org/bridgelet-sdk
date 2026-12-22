@@ -22,6 +22,8 @@ import { AccountResponseDto } from './dto/account-response.dto.js';
 import { AccountsListResponseDto } from './dto/accounts-list-response.dto.js';
 import { AccountStatus } from './enums/account-status.enum.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { JwtRole } from '../../common/guards/jwt-role.enum.js';
+import { Roles } from '../../common/guards/roles.decorator.js';
 import { AccountEventResponseDto } from '../account-events/dto/account-event-response.dto.js';
 
 @ApiTags('accounts')
@@ -32,6 +34,7 @@ export class AccountsController {
   constructor(private readonly accountsService: AccountsService) {}
 
   @Post()
+  @Roles(JwtRole.ADMIN, JwtRole.SENDER)
   @ApiOperation({
     summary: 'Create ephemeral escrow account',
     description:
@@ -60,6 +63,7 @@ export class AccountsController {
   }
 
   @Get(':id')
+  @Roles(JwtRole.ADMIN, JwtRole.SENDER)
   @ApiOperation({
     summary: 'Get ephemeral account lifecycle state',
     description:
@@ -84,6 +88,7 @@ export class AccountsController {
   }
 
   @Get(':id/events')
+  @Roles(JwtRole.ADMIN, JwtRole.SENDER)
   @ApiOperation({
     summary: 'Get an account lifecycle audit trail',
     description:
@@ -109,6 +114,7 @@ export class AccountsController {
   }
 
   @Get()
+  @Roles(JwtRole.ADMIN)
   @ApiOperation({
     summary: 'List ephemeral accounts (Admin)',
     description:

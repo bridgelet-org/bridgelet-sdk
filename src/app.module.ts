@@ -18,6 +18,7 @@ import { SchedulerModule } from './modules/scheduler/scheduler.module.js';
 import { PaymentMonitorModule } from './modules/payment-monitor/payment-monitor.module.js';
 import { ClaimsModule } from './modules/claims/claims.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
+import { AuthModule } from './modules/auth/auth.module.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
 import { CryptoModule } from './common/crypto/crypto.module.js';
 import { PromRegistryModule } from './common/metrics/prom-registry.module.js';
@@ -41,6 +42,7 @@ import { PromRegistryModule } from './common/metrics/prom-registry.module.js';
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([{ ttl: 60000, limit: appConfig().apiRateLimit }]),
     AccountsModule,
+    AuthModule,
     ClaimsModule,
     SweepsModule,
     PaymentMonitorModule,

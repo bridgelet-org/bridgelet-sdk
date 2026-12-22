@@ -52,4 +52,15 @@ export default registerAs('app', () => ({
   // Key id written into `aes256gcm:v2:<keyId>:...` ciphertext. When unset,
   // writes stay on the v1 format for backwards compatibility.
   encryptionKeyId: process.env.ENCRYPTION_KEY_ID,
+  // #1282: sender wallet sign-in challenge + sender JWT lifetimes (seconds)
+  // and the domain bound into the SEP-10-style challenge transaction.
+  authChallengeTtlSeconds: parseInt(
+    process.env.AUTH_CHALLENGE_TTL_SECONDS ?? '300',
+    10,
+  ),
+  senderTokenTtlSeconds: parseInt(
+    process.env.SENDER_TOKEN_TTL_SECONDS ?? '3600',
+    10,
+  ),
+  authDomain: process.env.AUTH_DOMAIN?.trim() || 'bridgelet.io',
 }));
