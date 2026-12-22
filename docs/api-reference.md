@@ -49,8 +49,10 @@ The API JWT must carry `type: "api"`. A token minted for a different purpose
 Shared server-to-server API tokens have `role: "admin"` (legacy tokens with no
 `role` claim are treated as admin). Sender wallet tokens have
 `role: "sender"` and `sub` set to the signing Stellar address. Sender tokens
-can access sender account routes but are rejected from admin-only routes such
-as `GET /accounts` and `/webhooks/*`.
+can access account routes for accounts they own, while routes such as
+`/webhooks/*` remain admin-only. Accounts created by sender tokens are owned by
+the token's `sub`; legacy rows with no recorded sender remain visible to admin
+tokens only.
 
 `/claims/*` is deliberately unauthenticated: the claim token _is_ the bearer
 credential, and those routes are rate limited instead (see
@@ -179,8 +181,13 @@ account is created, the SDK submits a `changeTrust` for the asset signed by the
 ephemeral key before the account is reported ready for payment. Amounts for
 issued assets may have at most 7 decimal places.
 
-**Errors:** `400` invalid input or unsupported asset · `401` missing/invalid
-API JWT · `429` rate limited
+Sender tokens must send their own address (the token `sub`) as
+`fundingSource`; a different `fundingSource` returns `400`. The stored
+`senderAddress` is always taken from the token `sub`, never from the request
+body.
+
+**Errors:** `400` invalid input, unsupported asset, or sender `fundingSource`
+mismatch · `401` missing/invalid API JWT · `429` rate limited
 
 #### `metadata` handling
 
@@ -203,7 +210,11 @@ Fetch the current lifecycle state of one account.
 **Response `200`** — `AccountResponseDto`, same shape as `POST /accounts`.
 `claimUrl` is `null` once the account has been claimed or expired.
 
-**Errors:** `401` · `404` not found (including soft-deleted accounts)
+Admin tokens can read every account. Sender tokens can read only accounts they
+own; another sender's account is reported as `404`, not `403`. Legacy rows with
+a null `senderAddress` are admin-only.
+
+**Errors:** `401` · `404` not found, soft-deleted, or not owned by the sender
 
 ### `GET /accounts/:id/events`
 
@@ -235,7 +246,8 @@ destinations, and IP addresses are redacted.
 
 ### `GET /accounts`
 
-Admin listing with pagination.
+Owner-scoped listing with pagination. Admin tokens see all accounts; sender
+tokens see only accounts owned by their token `sub`.
 
 | Query param | Default | Notes                                                      |
 | ----------- | ------- | ---------------------------------------------------------- |

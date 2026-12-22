@@ -4,10 +4,20 @@ import { AccountsService } from './accounts.service.js';
 import { AccountStatus } from './enums/account-status.enum.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { AccountResponseDto } from './dto/account-response.dto.js';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import {
+  AuthenticatedRequest,
+  JwtAuthGuard,
+} from '../../common/guards/jwt-auth.guard.js';
+import { JwtRole } from '../../common/guards/jwt-role.enum.js';
 import { ThrottlerGuard } from '@nestjs/throttler';
 
 const VALID_KEY = 'G' + 'A'.repeat(55);
+const adminRequest = {
+  user: { role: JwtRole.ADMIN },
+} as AuthenticatedRequest;
+const senderRequest = {
+  user: { sub: VALID_KEY, role: JwtRole.SENDER },
+} as AuthenticatedRequest;
 
 const mockAccountsService = {
   create: jest.fn(),
@@ -61,10 +71,31 @@ describe('AccountsController', () => {
       const response = makeResponse();
       mockAccountsService.create.mockResolvedValue(response);
 
-      const result = await controller.create(dto);
+      const result = await controller.create(dto, adminRequest);
 
-      expect(mockAccountsService.create).toHaveBeenCalledWith(dto);
+      expect(mockAccountsService.create).toHaveBeenCalledWith(
+        dto,
+        adminRequest.user,
+      );
       expect(result).toBe(response);
+    });
+
+    it('forwards the sender actor to accountsService.create', async () => {
+      const dto: CreateAccountDto = {
+        fundingSource: VALID_KEY,
+        amount: '100',
+        asset: 'native',
+        expiresIn: 3600,
+      };
+      const response = makeResponse();
+      mockAccountsService.create.mockResolvedValue(response);
+
+      await controller.create(dto, senderRequest);
+
+      expect(mockAccountsService.create).toHaveBeenCalledWith(
+        dto,
+        senderRequest.user,
+      );
     });
   });
 
@@ -73,9 +104,12 @@ describe('AccountsController', () => {
       const response = makeResponse();
       mockAccountsService.findOne.mockResolvedValue(response);
 
-      const result = await controller.findOne('uuid-1');
+      const result = await controller.findOne('uuid-1', senderRequest);
 
-      expect(mockAccountsService.findOne).toHaveBeenCalledWith('uuid-1');
+      expect(mockAccountsService.findOne).toHaveBeenCalledWith(
+        'uuid-1',
+        senderRequest.user,
+      );
       expect(result).toBe(response);
     });
   });
@@ -94,9 +128,12 @@ describe('AccountsController', () => {
       ];
       mockAccountsService.findEvents.mockResolvedValue(response);
 
-      const result = await controller.findEvents('uuid-1');
+      const result = await controller.findEvents('uuid-1', senderRequest);
 
-      expect(mockAccountsService.findEvents).toHaveBeenCalledWith('uuid-1');
+      expect(mockAccountsService.findEvents).toHaveBeenCalledWith(
+        'uuid-1',
+        senderRequest.user,
+      );
       expect(result).toBe(response);
     });
   });
@@ -106,13 +143,21 @@ describe('AccountsController', () => {
       const response = { accounts: [makeResponse()], total: 1 };
       mockAccountsService.findAll.mockResolvedValue(response);
 
-      const result = await controller.findAll();
+      const result = await controller.findAll(
+        undefined,
+        undefined,
+        undefined,
+        adminRequest,
+      );
 
-      expect(mockAccountsService.findAll).toHaveBeenCalledWith({
-        status: undefined,
-        limit: 50,
-        offset: 0,
-      });
+      expect(mockAccountsService.findAll).toHaveBeenCalledWith(
+        {
+          status: undefined,
+          limit: 50,
+          offset: 0,
+        },
+        adminRequest.user,
+      );
       expect(result).toBe(response);
     });
 
@@ -120,13 +165,16 @@ describe('AccountsController', () => {
       const response = { accounts: [], total: 0 };
       mockAccountsService.findAll.mockResolvedValue(response);
 
-      await controller.findAll(AccountStatus.EXPIRED, 10, 20);
+      await controller.findAll(AccountStatus.EXPIRED, 10, 20, senderRequest);
 
-      expect(mockAccountsService.findAll).toHaveBeenCalledWith({
-        status: AccountStatus.EXPIRED,
-        limit: 10,
-        offset: 20,
-      });
+      expect(mockAccountsService.findAll).toHaveBeenCalledWith(
+        {
+          status: AccountStatus.EXPIRED,
+          limit: 10,
+          offset: 20,
+        },
+        senderRequest.user,
+      );
     });
   });
 });

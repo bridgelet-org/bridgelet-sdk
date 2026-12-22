@@ -144,6 +144,7 @@ cp .env.example .env
 #   1718100010000-CreateAccountEventsTable         (append-only account lifecycle audit log)
 #   1718100011000-AddAccountReclamation            (terminal account cleanup columns + index)
 #   1718100012000-CreateAuthChallengesTable        (sender wallet sign-in challenges)
+#   1718100013000-AddSenderAddressToAccounts       (account sender ownership column + index)
 npm run migration:run
 
 # Start development server

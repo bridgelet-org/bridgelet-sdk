@@ -28,6 +28,7 @@ import { AddContractEventIndexes1718100009000 } from '../src/database/migrations
 import { CreateAccountEventsTable1718100010000 } from '../src/database/migrations/1718100010000-CreateAccountEventsTable.js';
 import { AddAccountReclamation1718100011000 } from '../src/database/migrations/1718100011000-AddAccountReclamation.js';
 import { CreateAuthChallengesTable1718100012000 } from '../src/database/migrations/1718100012000-CreateAuthChallengesTable.js';
+import { AddSenderAddressToAccounts1718100013000 } from '../src/database/migrations/1718100013000-AddSenderAddressToAccounts.js';
 
 const postgresUser = 'postgres';
 const postgresPassword = 'postgres';
@@ -62,6 +63,7 @@ const migrations = [
   CreateAccountEventsTable1718100010000,
   AddAccountReclamation1718100011000,
   CreateAuthChallengesTable1718100012000,
+  AddSenderAddressToAccounts1718100013000,
 ];
 
 // Issue #723: pinned execution order. `migrations` above is the input order;
@@ -90,6 +92,7 @@ const pinnedMigrationOrder = [
   'CreateAccountEventsTable1718100010000',
   'AddAccountReclamation1718100011000',
   'CreateAuthChallengesTable1718100012000',
+  'AddSenderAddressToAccounts1718100013000',
 ];
 
 const highTrafficIndexNames = [

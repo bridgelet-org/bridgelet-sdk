@@ -1,6 +1,11 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { FindOptionsWhere, IsNull, Repository } from 'typeorm';
 import { Account } from './entities/account.entity.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { AccountResponseDto } from './dto/account-response.dto.js';
@@ -27,6 +32,10 @@ import {
 } from '../../common/utils/stellar-asset.util.js';
 import { AccountEventsProvider } from '../account-events/providers/account-events.provider.js';
 import { AccountEvent } from '../account-events/entities/account-event.entity.js';
+import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard.js';
+import { JwtRole } from '../../common/guards/jwt-role.enum.js';
+
+const DEFAULT_ADMIN_USER: AuthenticatedUser = { role: JwtRole.ADMIN };
 
 /**
  * AccountsService — Service-Level Documentation & Contributor Guidance
@@ -129,7 +138,17 @@ export class AccountsService {
 
   public async create(
     createAccountDto: CreateAccountDto,
+    user: AuthenticatedUser = DEFAULT_ADMIN_USER,
   ): Promise<AccountResponseDto> {
+    if (
+      user.role === JwtRole.SENDER &&
+      createAccountDto.fundingSource !== user.sub
+    ) {
+      throw new BadRequestException(
+        'fundingSource must match the authenticated sender address',
+      );
+    }
+
     this.accountCreationCounter.inc();
     const startMs = Date.now();
     // Generate ephemeral keypair
@@ -174,6 +193,7 @@ export class AccountsService {
         this.kmsKeyProvider.getEncryptionKey(),
       ),
       fundingSource: createAccountDto.fundingSource,
+      senderAddress: user.sub ?? null,
       amount: createAccountDto.amount,
       asset,
       status: AccountStatus.INITIALIZING,
@@ -294,13 +314,17 @@ export class AccountsService {
     }
   }
 
-  public async findOne(id: string): Promise<AccountResponseDto> {
+  public async findOne(
+    id: string,
+    user: AuthenticatedUser = DEFAULT_ADMIN_USER,
+  ): Promise<AccountResponseDto> {
     // Soft-deleted accounts are excluded so GET /accounts/:id 404s for them,
     // matching findAll(). Verified for #698 (duplicate of the already-resolved
     // #637, fixed in PR #771).
-    const account = await this.accountsRepository.findOne({
-      where: { id, deletedAt: IsNull() },
-    });
+    const where = this.buildReadWhere(id, user);
+    const account = where
+      ? await this.accountsRepository.findOne({ where })
+      : null;
 
     if (!account) {
       throw new NotFoundException(`Account ${id} not found`);
@@ -309,11 +333,17 @@ export class AccountsService {
     return this.mapToResponseDto(account);
   }
 
-  public async findEvents(id: string): Promise<AccountEvent[]> {
-    const account = await this.accountsRepository.findOne({
-      where: { id, deletedAt: IsNull() },
-      select: ['id'],
-    });
+  public async findEvents(
+    id: string,
+    user: AuthenticatedUser = DEFAULT_ADMIN_USER,
+  ): Promise<AccountEvent[]> {
+    const where = this.buildReadWhere(id, user);
+    const account = where
+      ? await this.accountsRepository.findOne({
+          where,
+          select: ['id'],
+        })
+      : null;
 
     if (!account) {
       throw new NotFoundException(`Account ${id} not found`);
@@ -322,18 +352,27 @@ export class AccountsService {
     return this.accountEventsProvider.findByAccountId(id);
   }
 
-  public async findAll({
-    status,
-    limit,
-    offset,
-  }: {
-    status?: AccountStatus;
-    limit: number;
-    offset: number;
-  }): Promise<{ accounts: AccountResponseDto[]; total: number }> {
+  public async findAll(
+    {
+      status,
+      limit,
+      offset,
+    }: {
+      status?: AccountStatus;
+      limit: number;
+      offset: number;
+    },
+    user: AuthenticatedUser = DEFAULT_ADMIN_USER,
+  ): Promise<{ accounts: AccountResponseDto[]; total: number }> {
     const query = this.accountsRepository
       .createQueryBuilder('account')
       .where('account.deletedAt IS NULL');
+
+    if (user.role !== JwtRole.ADMIN) {
+      query.andWhere('account.senderAddress = :senderAddress', {
+        senderAddress: user.sub ?? '',
+      });
+    }
 
     if (status) {
       query.andWhere('account.status = :status', { status });
@@ -347,6 +386,19 @@ export class AccountsService {
       accounts: accounts.map((acc) => this.mapToResponseDto(acc)),
       total,
     };
+  }
+
+  private buildReadWhere(
+    id: string,
+    user: AuthenticatedUser,
+  ): FindOptionsWhere<Account> | null {
+    if (user.role === JwtRole.ADMIN) {
+      return { id, deletedAt: IsNull() };
+    }
+    if (!user.sub) {
+      return null;
+    }
+    return { id, deletedAt: IsNull(), senderAddress: user.sub };
   }
 
   private eventAssetCode(asset: string): string {

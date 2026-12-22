@@ -5,23 +5,40 @@
 > `src/modules/accounts/`. Track implementation of the design below as its
 > own issue when work on it starts.
 
-**Status:** Not implemented. Current `JwtAuthGuard` only verifies signature validity -
-any validly-signed JWT gets full access to every account in the system via
-`GET /accounts` and `POST /accounts`. Fine for a single internal caller;
-becomes a real problem with multiple integrators (no data isolation, no
-per-integrator revocation).
+**Status:** Partially implemented. Sender wallet scoping is live (#1282 and
+#1283): `JwtAuthGuard` distinguishes `admin` and `sender` API tokens and
+attaches `{ sub, role }` to the request. `AccountsController` and
+`AccountsService` use that actor to enforce ownership on accounts. The wider
+per-integrator isolation design below (dedicated integrator identities and
+revocation) is still not implemented.
 
-## The gap
+## Implemented sender scoping (#1282, #1283)
 
-`JwtAuthGuard` (`src/common/guards/jwt-auth.guard.ts`) does this and nothing more:
+- `JwtAuthGuard` requires `type: "api"`, validates `role`, and requires sender
+  tokens to carry a valid Stellar address in `sub`. Legacy tokens without a
+  `role` claim are treated as `admin`.
+- `POST /accounts` records the token `sub` in `accounts.senderAddress`, never
+  the request body. A sender token whose body `fundingSource` differs from its
+  `sub` is rejected with `400`.
+- `GET /accounts` returns only the sender's own accounts and a matching
+  `total`. Admin tokens still see every account.
+- `GET /accounts/:id` and `GET /accounts/:id/events` return `404` when a sender
+  asks for another sender's account. Rows created before `senderAddress` existed
+  have `NULL` in that column and remain admin-only.
+- `/claims/*` is unchanged: claim tokens remain the credential for those routes
+  and do not use sender ownership scoping.
+
+## Remaining gap
+
+Admin API tokens are still shared server-to-server credentials with full access
+to every account. Multiple external integrators need their own identities,
+data isolation, and revocation. That isolation is the future work described
+below.
 
 ```ts
-await this.jwtService.verifyAsync(token);
+// Current guard behavior for reference:
+// verify JWT -> require type === 'api' -> attach { sub, role } to request
 ```
-
-No claim is inspected. No `sub`, no scope, no integrator identity. Two tokens
-signed with the same `JWT_SECRET` are functionally identical, regardless of
-payload.
 
 ## Two options
 
