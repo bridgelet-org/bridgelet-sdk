@@ -21,7 +21,7 @@ export class AuthController {
       'Creates a one-time, 5-minute SEP-10-style challenge transaction bound ' +
       'to the supplied Stellar address and the SDK domain. The challenge is ' +
       'stored server-side and must be signed with the wallet transaction ' +
-      'signer (for example Freighter signTransaction). It is never submitted ' +
+      'signer (for example Varial signTransaction). It is never submitted ' +
       'to the network.',
   })
   @ApiBody({ type: ChallengeRequestDto })

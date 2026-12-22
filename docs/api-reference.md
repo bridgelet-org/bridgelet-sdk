@@ -63,7 +63,7 @@ credential, and those routes are rate limited instead (see
 
 Sender sign-in is a two-step, SEP-10-style challenge flow. The challenge is a
 Stellar transaction that is never submitted to the network. Sign it with the
-wallet transaction signer (for example Freighter `signTransaction`) using the
+wallet transaction signer (for example Varial `signTransaction`) using the
 network passphrase for the configured network (`STELLAR_NETWORK`).
 
 #### `POST /auth/challenge`

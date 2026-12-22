@@ -5,7 +5,7 @@ export class ChallengeResponseDto {
     example: 'AAAAAgAAAAB...base64-encoded-transaction-xdr...AAAAAA==',
     description:
       'Base64-encoded Stellar transaction XDR challenge. Sign it with the ' +
-      'wallet transaction signer (for example Freighter signTransaction) for ' +
+      'wallet transaction signer (for example Varial signTransaction) for ' +
       'the configured Stellar network. The transaction is never submitted.',
   })
   challenge: string;
