@@ -22,6 +22,20 @@ describe('sanitizeAccountEventDetails', () => {
     });
   });
 
+  it('preserves destinationType while redacting destination addresses', () => {
+    const sanitized = sanitizeAccountEventDetails({
+      destinationType: 'contract',
+      destination_type: 'contract',
+      destinationAddress: DESTINATION,
+    });
+
+    expect(sanitized).toEqual({
+      destinationType: 'contract',
+      destination_type: 'contract',
+      destinationAddress: '[redacted]',
+    });
+  });
+
   it('redacts embedded Stellar addresses, JWTs, and IPv4 values', () => {
     const sanitized = sanitizeAccountEventDetails({
       reason: `failed to send to ${DESTINATION}`,

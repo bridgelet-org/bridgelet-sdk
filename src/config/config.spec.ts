@@ -22,6 +22,7 @@ describe('app.config', () => {
     delete process.env.AUTH_CHALLENGE_TTL_SECONDS;
     delete process.env.SENDER_TOKEN_TTL_SECONDS;
     delete process.env.AUTH_DOMAIN;
+    delete process.env.CLAIM_ALLOW_CONTRACT_DESTINATIONS;
   });
 
   afterEach(() => {
@@ -32,6 +33,7 @@ describe('app.config', () => {
     delete process.env.AUTH_CHALLENGE_TTL_SECONDS;
     delete process.env.SENDER_TOKEN_TTL_SECONDS;
     delete process.env.AUTH_DOMAIN;
+    delete process.env.CLAIM_ALLOW_CONTRACT_DESTINATIONS;
   });
 
   it('returns defaults when env vars are not set', async () => {
@@ -39,6 +41,20 @@ describe('app.config', () => {
     const config = (mod.default as unknown as ConfigFactory)();
     expect(config.port).toBe(3000);
     expect(config.env).toBe('development');
+    expect(config.claimAllowContractDestinations).toBe(false);
+  });
+
+  it('enables contract destinations only when the flag is "true"', async () => {
+    process.env.CLAIM_ALLOW_CONTRACT_DESTINATIONS = 'true';
+    const enabledMod = await import('./app.config.js');
+    const enabledConfig = (enabledMod.default as unknown as ConfigFactory)();
+    expect(enabledConfig.claimAllowContractDestinations).toBe(true);
+
+    process.env.CLAIM_ALLOW_CONTRACT_DESTINATIONS = 'false';
+    jest.resetModules();
+    const disabledMod = await import('./app.config.js');
+    const disabledConfig = (disabledMod.default as unknown as ConfigFactory)();
+    expect(disabledConfig.claimAllowContractDestinations).toBe(false);
   });
 
   it('uses env var PORT when set', async () => {
@@ -353,5 +369,29 @@ describe('validateEnv - CLAIM_BASE_URL', () => {
         NODE_ENV: 'test',
       }),
     ).not.toThrow();
+  });
+
+  it('accepts CLAIM_ALLOW_CONTRACT_DESTINATIONS when unset or "true"/"false"', async () => {
+    const { validateEnv } = await import('./env-validation.js');
+    for (const value of [undefined, '', 'true', 'false']) {
+      const env = { ...baseValidEnv, NODE_ENV: 'development' };
+      if (value === undefined) {
+        delete env.CLAIM_ALLOW_CONTRACT_DESTINATIONS;
+      } else {
+        env.CLAIM_ALLOW_CONTRACT_DESTINATIONS = value;
+      }
+      expect(() => validateEnv(env)).not.toThrow();
+    }
+  });
+
+  it('rejects an invalid CLAIM_ALLOW_CONTRACT_DESTINATIONS value', async () => {
+    const { validateEnv } = await import('./env-validation.js');
+    expect(() =>
+      validateEnv({
+        ...baseValidEnv,
+        NODE_ENV: 'development',
+        CLAIM_ALLOW_CONTRACT_DESTINATIONS: 'yes',
+      }),
+    ).toThrow('CLAIM_ALLOW_CONTRACT_DESTINATIONS must be "true" or "false"');
   });
 });

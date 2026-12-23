@@ -1,4 +1,5 @@
 import { registerAs } from '@nestjs/config';
+import { isClaimAllowContractDestinationsEnabled } from './claim-destinations.util.js';
 
 export default registerAs('app', () => ({
   port: parseInt(process.env.PORT ?? '3000', 10),
@@ -8,6 +9,7 @@ export default registerAs('app', () => ({
   apiRateLimit: parseInt(process.env.API_RATE_LIMIT ?? '100', 10),
   claimTokenExpiry: parseInt(process.env.CLAIM_TOKEN_EXPIRY ?? '2592000', 10),
   claimBaseUrl: process.env.CLAIM_BASE_URL || 'https://claim.bridgelet.io',
+  claimAllowContractDestinations: isClaimAllowContractDestinationsEnabled(),
   webhookRetryAttempts: parseInt(process.env.WEBHOOK_RETRY_ATTEMPTS ?? '3', 10),
   webhookTimeout: parseInt(process.env.WEBHOOK_TIMEOUT ?? '5000', 10),
   logLevel: process.env.LOG_LEVEL ?? 'info',

@@ -245,7 +245,11 @@ Event types are `created`, `contract_deployed`, `funded`, `claim_started`,
 `failed`. `reclaimed` is written once the terminal account's trustline is
 removed, its reserve is merged, and its encrypted secret is cleared.
 `details` is sanitized before persistence: secrets, claim tokens, raw
-destinations, and IP addresses are redacted.
+destinations, and IP addresses are redacted. Claim lifecycle event `details`
+(`claim_started`, `partial_sweep`, `claimed`, `claim_failed`) also include
+`destinationType`: `account` for a classic `G...` destination or `contract`
+for a `C...` destination. This metadata is preserved while
+`destinationAddress` remains redacted.
 
 ### `POST /accounts/:id/claim-link`
 
@@ -397,16 +401,28 @@ resume without re-authorising. Do not mint a new account in this state.
 Redeeming an already-redeemed token is idempotent and returns the original
 result with `message: "Claim was already redeemed"`.
 
-**Errors:** `400` invalid destination / not yet funded · `401` invalid or
-expired token · `409` already being processed · `422` destination missing a
-trustline or with too low a limit for the account's issued asset
-(`DESTINATION_MISSING_TRUSTLINE` / `DESTINATION_TRUSTLINE_LIMIT_EXCEEDED`) ·
-`429` rate limited
+**Destination rules (#1292).** Classic `G...` account destinations are always
+accepted. Stellar contract destinations (`C...`) are accepted only when
+`CLAIM_ALLOW_CONTRACT_DESTINATIONS=true`; otherwise they return `400
+CONTRACT_DESTINATIONS_DISABLED`. When enabled, a `C...` destination skips the
+classic issued-asset trustline check and is verified through Soroban RPC; a
+contract instance that does not exist returns `422
+DESTINATION_CONTRACT_NOT_FOUND` before any contract call, leaving the account
+retryable in `PENDING_CLAIM`. Muxed `M...` destinations and malformed
+addresses are rejected.
 
-For issued assets the destination must already trust the exact issuer with
-enough limit before the claim is attempted. The check runs before the sweep
-contract is called; the account stays retryable in `PENDING_CLAIM`, so the
-recipient can add the trustline and retry with the same token.
+**Errors:** `400` invalid destination, `CONTRACT_DESTINATIONS_DISABLED`, or not
+yet funded · `401` invalid or expired token · `409` already being processed ·
+`422` destination contract not found (`DESTINATION_CONTRACT_NOT_FOUND`), or a
+classic `G...` destination missing a trustline or with too low a limit for the
+account's issued asset (`DESTINATION_MISSING_TRUSTLINE` /
+`DESTINATION_TRUSTLINE_LIMIT_EXCEEDED`) · `429` rate limited
+
+For issued assets, a classic `G...` destination must already trust the exact
+issuer with enough limit before the claim is attempted. The check runs before
+the sweep contract is called; the account stays retryable in `PENDING_CLAIM`,
+so the recipient can add the trustline and retry with the same token. This
+trustline check does not apply to `C...` contract destinations.
 
 ### `GET /claims/:id`
 

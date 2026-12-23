@@ -73,6 +73,15 @@ export class StellarAddressValidator {
     }
   }
 
+  static isContractAddress(address: unknown): address is string {
+    if (typeof address !== 'string' || address.length === 0) return false;
+    try {
+      return StrKey.isValidContract(address);
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Asserts that the given address is an accepted Stellar address.
    * Throws a BadRequestException if invalid.
