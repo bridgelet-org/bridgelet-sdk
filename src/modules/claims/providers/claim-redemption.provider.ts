@@ -253,7 +253,7 @@ export class ClaimRedemptionProvider {
         skipContractAuth: wasPartialOnEntry,
       });
 
-      // PARTIAL SWEEP path: contract authorized but Horizon payment failed.
+      // PARTIAL SWEEP path: contract authorized but the payout failed.
       // Mark the account so a future redemption attempt can retry the payment
       // (with skipContractAuth=true). Surface this as a non-error response
       // (status=200, success=false, isPartial=true) so callers can decide.
@@ -311,7 +311,7 @@ export class ClaimRedemptionProvider {
           destination: destinationAddress,
           error: sweepResult.error,
           message:
-            'Sweep partially completed: contract authorized but Horizon payment failed. Retry with the same token.',
+            'Sweep partially completed: contract authorized but payout failed. Retry with the same token.',
         };
       }
 
@@ -373,6 +373,7 @@ export class ClaimRedemptionProvider {
         amount: account.amount,
         asset: account.asset,
         destination: destinationAddress,
+        destinationType,
         txHash: sweepResult.txHash,
         sweptAt: claim.claimedAt,
         metadata: account.metadata,

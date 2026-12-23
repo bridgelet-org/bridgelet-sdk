@@ -58,7 +58,7 @@ export class ClaimRedemptionResponseDto {
   @ApiProperty({
     required: false,
     description:
-      'Set when the sweep completed the contract authorization but the Horizon payment failed and the account is in PARTIAL_SWEEP.',
+      'Set when the sweep completed the contract authorization but the payout failed and the account is in PARTIAL_SWEEP.',
   })
   isPartial?: boolean;
 

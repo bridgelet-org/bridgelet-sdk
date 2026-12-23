@@ -394,22 +394,27 @@ on-chain funds** and is the highest-value route in the API.
 ```
 
 A `201` with `success: false` and `isPartial: true` means the on-chain
-contract authorised the sweep but the Horizon payment did not settle. The
-account is left in `PARTIAL_SWEEP`; **retry with the same token** and it will
-resume without re-authorising. Do not mint a new account in this state.
+contract authorised the sweep but the payout did not settle. The account is
+left in `PARTIAL_SWEEP`; **retry with the same token** and it will resume
+without re-authorising. Do not mint a new account in this state. The retry
+uses the same payout path as the original destination.
 
 Redeeming an already-redeemed token is idempotent and returns the original
 result with `message: "Claim was already redeemed"`.
 
-**Destination rules (#1292).** Classic `G...` account destinations are always
-accepted. Stellar contract destinations (`C...`) are accepted only when
+**Destination rules (#1292, #1293).** Classic `G...` account destinations are
+always accepted and are paid with a Horizon payment. Stellar contract
+destinations (`C...`) are accepted only when
 `CLAIM_ALLOW_CONTRACT_DESTINATIONS=true`; otherwise they return `400
 CONTRACT_DESTINATIONS_DISABLED`. When enabled, a `C...` destination skips the
-classic issued-asset trustline check and is verified through Soroban RPC; a
-contract instance that does not exist returns `422
-DESTINATION_CONTRACT_NOT_FOUND` before any contract call, leaving the account
-retryable in `PENDING_CLAIM`. Muxed `M...` destinations and malformed
-addresses are rejected.
+classic issued-asset trustline check, is verified through Soroban RPC (a
+missing contract returns `422 DESTINATION_CONTRACT_NOT_FOUND` before any
+contract call, leaving the account retryable in `PENDING_CLAIM`), and is paid
+from the temporary account with a SAC `transfer` invocation. The temporary
+account pays the transfer fee; the recipient pays nothing. Muxed `M...`
+destinations and malformed addresses are rejected. The `sweep.completed`
+webhook and claim account events include `destinationType` (`account` or
+`contract`).
 
 **Errors:** `400` invalid destination, `CONTRACT_DESTINATIONS_DISABLED`, or not
 yet funded · `401` invalid or expired token · `409` already being processed ·

@@ -14,6 +14,7 @@ interface MockAsset {
   isNative: () => boolean;
   getCode?: () => string;
   getIssuer?: () => string;
+  contractId?: (networkPassphrase: string) => string;
 }
 
 interface MockAccount {
@@ -37,6 +38,7 @@ interface MockTransactionResult {
 
 interface MockTransaction {
   sign: jest.Mock;
+  hash: jest.Mock;
 }
 
 interface MockTransactionBuilder {
@@ -75,8 +77,12 @@ const mockSubmitTransaction = jest.fn<
 >();
 const mockLoadAccount = jest.fn<Promise<MockAccount>, [string]>();
 const mockTransactionSign = jest.fn<void, [MockKeypair]>();
+const mockTransactionHash = jest
+  .fn<Buffer, []>()
+  .mockReturnValue(Buffer.from('ab'.repeat(32), 'hex'));
 const mockTransactionBuild = jest.fn<MockTransaction, []>(() => ({
   sign: mockTransactionSign,
+  hash: mockTransactionHash,
 }));
 const mockTransactionSetTimeout = jest
   .fn<MockTransactionBuilder, [number]>()
@@ -118,6 +124,45 @@ const mockChangeTrustOperation = jest.fn<
   ...params,
 }));
 
+const NATIVE_SAC_ID =
+  'CASJFOEQG3WN42CR37EKINFO77PP7UO2DT5XCNHITYT7WUHL7X3RYQFF';
+const ISSUED_SAC_ID =
+  'CBVSQFKKFONF6MPNQSZYEXGIHLFEFT3QLNNW2XTFE3PMADLSRDVBC552';
+const CONTRACT_DESTINATION =
+  'CBVSQFKKFONF6MPNQSZYEXGIHLFEFT3QLNNW2XTFE3PMADLSRDVBC552';
+const MOCK_SOROBAN_HASH = 'ab'.repeat(32);
+
+const mockAddressToScVal = jest.fn((address: string) => ({
+  kind: 'address',
+  address,
+}));
+const mockAddressFromString = jest.fn((address: string) => ({
+  toScVal: () => mockAddressToScVal(address),
+}));
+const mockNativeToScVal = jest.fn((value: unknown, opts?: unknown) => ({
+  kind: 'native',
+  value,
+  opts,
+}));
+const mockInvokeContractFunction = jest.fn<
+  MockOperation,
+  [Record<string, unknown>]
+>((params) => ({
+  type: 'invokeContractFunction',
+  ...params,
+}));
+
+const mockRpcGetAccount = jest.fn();
+const mockRpcPrepareTransaction = jest.fn();
+const mockRpcSendTransaction = jest.fn();
+const mockRpcGetTransaction = jest.fn();
+const mockRpcServerConstructor = jest.fn().mockImplementation(() => ({
+  getAccount: mockRpcGetAccount,
+  prepareTransaction: mockRpcPrepareTransaction,
+  sendTransaction: mockRpcSendTransaction,
+  getTransaction: mockRpcGetTransaction,
+}));
+
 const mockKeypair: MockKeypair = {
   publicKey: jest
     .fn()
@@ -130,8 +175,9 @@ const mockKeypair: MockKeypair = {
 const mockKeypairFromSecret = jest
   .fn<MockKeypair, [string]>()
   .mockReturnValue(mockKeypair);
-const mockAssetNative: MockAsset = {
+const mockAssetNative = {
   isNative: jest.fn().mockReturnValue(true),
+  contractId: jest.fn().mockReturnValue(NATIVE_SAC_ID),
 };
 const mockAssetConstructor = jest
   .fn<MockAsset, [string, string]>()
@@ -149,6 +195,7 @@ const mockAssetConstructor = jest
       isNative: () => false,
       getCode: () => code,
       getIssuer: () => issuer,
+      contractId: jest.fn().mockReturnValue(ISSUED_SAC_ID),
     };
   });
 
@@ -189,6 +236,24 @@ function getMockAsset(...args: [string, string]): MockAsset {
   return mockAssetConstructor(...args);
 }
 
+function getMockAddressFromString(...args: [string]) {
+  return mockAddressFromString(...args);
+}
+
+function getMockNativeToScVal(...args: [unknown, unknown?]) {
+  return mockNativeToScVal(...args);
+}
+
+function getMockInvokeContractFunction(
+  ...args: [Record<string, unknown>]
+): MockOperation {
+  return mockInvokeContractFunction(...args);
+}
+
+function getMockRpcServerConstructor(...args: [string]) {
+  return mockRpcServerConstructor(...args);
+}
+
 getMockAsset.native = (): MockAsset =>
   (
     mockAssetConstructor as typeof mockAssetConstructor & { native: jest.Mock }
@@ -212,8 +277,29 @@ jest.mock('@stellar/stellar-sdk', () => {
       payment: getMockPaymentOperation,
       accountMerge: getMockAccountMergeOperation,
       changeTrust: getMockChangeTrustOperation,
+      invokeContractFunction: getMockInvokeContractFunction,
     },
     Asset: getMockAsset,
+    Address: {
+      fromString: getMockAddressFromString,
+    },
+    nativeToScVal: getMockNativeToScVal,
+    rpc: {
+      Server: getMockRpcServerConstructor,
+      Api: {
+        GetTransactionStatus: {
+          SUCCESS: 'SUCCESS',
+          FAILED: 'FAILED',
+          NOT_FOUND: 'NOT_FOUND',
+        },
+      },
+    },
+    StrKey: {
+      isValidContract: (address: string) =>
+        typeof address === 'string' && /^C[A-Z2-7]{55}$/.test(address),
+      isValidEd25519PublicKey: (address: string) =>
+        typeof address === 'string' && /^G[A-Z2-7]{55}$/.test(address),
+    },
     BASE_FEE: 100,
     Networks: {
       PUBLIC: 'Public Global Stellar Network ; September 2015',
@@ -239,6 +325,7 @@ describe('TransactionProvider', () => {
             getOrThrow: jest.fn((key: string) => {
               const config: Record<string, string> = {
                 'stellar.horizonUrl': 'https://horizon-testnet.stellar.org',
+                'stellar.sorobanRpcUrl': 'https://soroban-testnet.stellar.org',
                 'stellar.network': network,
               };
               return config[key];
@@ -1977,6 +2064,257 @@ describe('TransactionProvider', () => {
 
       expect(result.feeBump).toBe(true);
       expect(result.innerTransactionHash).toBe('merge-hash-inner');
+    });
+  });
+
+  describe('executeSweepTransaction - contract destination SAC transfer', () => {
+    const contractParams = {
+      ephemeralSecret: 'S_VALID_SECRET',
+      destinationAddress: CONTRACT_DESTINATION,
+      amount: '100.5000000',
+      asset: 'native',
+    };
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockKeypairFromSecret.mockReturnValue(mockKeypair);
+      mockTransactionHash.mockReturnValue(
+        Buffer.from(MOCK_SOROBAN_HASH, 'hex'),
+      );
+      mockAssetNative.contractId?.mockReturnValue(NATIVE_SAC_ID);
+      mockRpcGetAccount.mockResolvedValue({
+        id: 'soroban-account',
+        sequence: '1',
+        balances: [],
+      });
+      mockRpcPrepareTransaction.mockImplementation((transaction: unknown) =>
+        Promise.resolve(transaction),
+      );
+      mockRpcSendTransaction.mockResolvedValue({
+        status: 'PENDING',
+        hash: MOCK_SOROBAN_HASH,
+      });
+      mockRpcGetTransaction.mockResolvedValue({
+        status: 'SUCCESS',
+        ledger: 321,
+      });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('builds a native SAC transfer invocation with from, to and stroops', async () => {
+      provider = await createProvider();
+
+      const result = await provider.executeSweepTransaction(contractParams);
+
+      expect(mockRpcServerConstructor).toHaveBeenCalledWith(
+        'https://soroban-testnet.stellar.org',
+      );
+      expect(mockRpcGetAccount).toHaveBeenCalledWith(mockKeypair.publicKey());
+      expect(mockAssetNative.contractId).toHaveBeenCalledWith(Networks.TESTNET);
+      expect(mockTransactionBuilder).toHaveBeenCalledWith(
+        { id: 'soroban-account', sequence: '1', balances: [] },
+        {
+          fee: BASE_FEE,
+          networkPassphrase: Networks.TESTNET,
+        },
+      );
+      expect(mockInvokeContractFunction).toHaveBeenCalledWith({
+        contract: NATIVE_SAC_ID,
+        function: 'transfer',
+        args: [
+          { kind: 'address', address: mockKeypair.publicKey() },
+          { kind: 'address', address: CONTRACT_DESTINATION },
+          {
+            kind: 'native',
+            value: 1005000000n,
+            opts: { type: 'i128' },
+          },
+        ],
+      });
+      expect(mockNativeToScVal).toHaveBeenCalledWith(1005000000n, {
+        type: 'i128',
+      });
+      expect(mockTransactionAddOperation).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'invokeContractFunction' }),
+      );
+      expect(mockRpcPrepareTransaction).toHaveBeenCalledTimes(1);
+      expect(mockTransactionSign).toHaveBeenCalledWith(mockKeypair);
+      expect(mockRpcSendTransaction).toHaveBeenCalledTimes(1);
+      expect(mockRpcGetTransaction).toHaveBeenCalledWith(MOCK_SOROBAN_HASH);
+      expect(mockPaymentOperation).not.toHaveBeenCalled();
+      expect(mockLoadAccount).not.toHaveBeenCalled();
+      expect(mockSubmitTransaction).not.toHaveBeenCalled();
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          hash: MOCK_SOROBAN_HASH,
+          ledger: 321,
+          successful: true,
+          feeBump: false,
+        }),
+      );
+      expect(result.timestamp).toBeInstanceOf(Date);
+    });
+
+    it('derives the SAC id for an issued asset and keeps the network passphrase', async () => {
+      provider = await createProvider();
+
+      await provider.executeSweepTransaction({
+        ...contractParams,
+        asset: 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+      });
+
+      expect(mockAssetConstructor).toHaveBeenCalledWith(
+        'USDC',
+        'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+      );
+      const issuedAsset = mockAssetConstructor.mock.results[0]
+        .value as MockAsset;
+      expect(issuedAsset.contractId).toHaveBeenCalledWith(Networks.TESTNET);
+      expect(mockInvokeContractFunction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          contract: ISSUED_SAC_ID,
+          function: 'transfer',
+        }),
+      );
+    });
+
+    it('keeps G destinations on Operation.payment and never touches Soroban', async () => {
+      provider = await createProvider();
+      mockLoadAccount.mockResolvedValue({
+        id: 'classic-account',
+        sequence: '1',
+        balances: [],
+      });
+      mockSubmitTransaction.mockResolvedValue({
+        hash: 'classic-hash',
+        ledger: 55,
+        successful: true,
+      });
+
+      const result = await provider.executeSweepTransaction({
+        ...contractParams,
+        destinationAddress:
+          'GBULQKZ7SA56UKRI6LX2IB6XH3GJW2L34BMTOWMQFJBAQNPSHJJNOTGN',
+        amount: '100',
+      });
+
+      expect(mockPaymentOperation).toHaveBeenCalledWith({
+        destination: 'GBULQKZ7SA56UKRI6LX2IB6XH3GJW2L34BMTOWMQFJBAQNPSHJJNOTGN',
+        asset: mockAssetNative,
+        amount: '100',
+      });
+      expect(mockInvokeContractFunction).not.toHaveBeenCalled();
+      expect(mockRpcServerConstructor).not.toHaveBeenCalled();
+      expect(mockRpcGetAccount).not.toHaveBeenCalled();
+      expect(mockRpcPrepareTransaction).not.toHaveBeenCalled();
+      expect(mockRpcSendTransaction).not.toHaveBeenCalled();
+      expect(mockAssetNative.contractId).not.toHaveBeenCalled();
+      expect(result.hash).toBe('classic-hash');
+    });
+
+    it('surfaces a simulation failure without submitting', async () => {
+      provider = await createProvider();
+      mockRpcPrepareTransaction.mockRejectedValueOnce(
+        new Error('HostError: Error(Contract, #10)'),
+      );
+
+      await expect(
+        provider.executeSweepTransaction(contractParams),
+      ).rejects.toThrow(InternalServerErrorException);
+
+      expect(mockRpcSendTransaction).not.toHaveBeenCalled();
+      expect(mockRpcGetTransaction).not.toHaveBeenCalled();
+    });
+
+    it('surfaces a rejected submission without polling', async () => {
+      provider = await createProvider();
+      mockRpcSendTransaction.mockResolvedValueOnce({
+        status: 'ERROR',
+        hash: MOCK_SOROBAN_HASH,
+        errorResult: { code: 'tx_bad_seq' },
+      });
+
+      await expect(
+        provider.executeSweepTransaction(contractParams),
+      ).rejects.toThrow('Contract transfer transaction rejected');
+
+      expect(mockRpcGetTransaction).not.toHaveBeenCalled();
+    });
+
+    it('surfaces an on-chain failure', async () => {
+      provider = await createProvider();
+      mockRpcGetTransaction.mockResolvedValueOnce({
+        status: 'FAILED',
+        ledger: 333,
+      });
+
+      await expect(
+        provider.executeSweepTransaction(contractParams),
+      ).rejects.toThrow(
+        `Contract transfer transaction ${MOCK_SOROBAN_HASH} failed`,
+      );
+    });
+
+    it('times out when the SAC transfer is never confirmed', async () => {
+      jest.useFakeTimers();
+      provider = await createProvider();
+      mockRpcGetTransaction.mockResolvedValue({ status: 'NOT_FOUND' });
+
+      const promise = provider.executeSweepTransaction(contractParams);
+      const assertion = expect(promise).rejects.toThrow(
+        'was not confirmed before timeout',
+      );
+
+      await jest.advanceTimersByTimeAsync(31_000);
+      await assertion;
+
+      expect(mockRpcSendTransaction).toHaveBeenCalledTimes(1);
+      expect(mockRpcGetTransaction).toHaveBeenCalledWith(MOCK_SOROBAN_HASH);
+    });
+
+    it('looks the transaction up by hash before resubmitting after a submit timeout', async () => {
+      provider = await createProvider();
+      mockRpcSendTransaction.mockRejectedValueOnce(
+        new Error('request timed out'),
+      );
+      mockRpcGetTransaction.mockResolvedValueOnce({
+        status: 'SUCCESS',
+        ledger: 444,
+      });
+
+      const result = await provider.executeSweepTransaction(contractParams);
+
+      expect(mockRpcSendTransaction).toHaveBeenCalledTimes(1);
+      expect(mockRpcGetTransaction).toHaveBeenCalledWith(MOCK_SOROBAN_HASH);
+      expect(result.hash).toBe(MOCK_SOROBAN_HASH);
+      expect(result.ledger).toBe(444);
+    });
+
+    it('does not pay twice when a retry after success cannot afford the transfer', async () => {
+      provider = await createProvider();
+      let prepareCalls = 0;
+      mockRpcPrepareTransaction.mockImplementation((transaction: unknown) => {
+        prepareCalls += 1;
+        if (prepareCalls === 2) {
+          throw new Error(
+            'HostError: Error(Contract, #10): insufficient balance',
+          );
+        }
+        return Promise.resolve(transaction);
+      });
+
+      const first = await provider.executeSweepTransaction(contractParams);
+      expect(first.successful).toBe(true);
+
+      await expect(
+        provider.executeSweepTransaction(contractParams),
+      ).rejects.toThrow(InternalServerErrorException);
+
+      expect(mockRpcSendTransaction).toHaveBeenCalledTimes(1);
     });
   });
   /**

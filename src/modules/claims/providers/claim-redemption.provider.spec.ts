@@ -884,6 +884,19 @@ describe('ClaimRedemptionProvider', () => {
       expect(events.find((event) => event.type === 'claimed')?.details).toEqual(
         expect.objectContaining({ destinationType: 'contract' }),
       );
+      expect(mockWebhooksService.triggerEvent).toHaveBeenCalledWith(
+        'sweep.completed',
+        expect.objectContaining({
+          accountId: mockAccount.id,
+          amount: mockAccount.amount,
+          asset: mockAccount.asset,
+          destination: CONTRACT_DESTINATION,
+          destinationType: 'contract',
+          txHash: mockSweepResult.txHash,
+          sweptAt: mockClaim.claimedAt,
+          metadata: mockAccount.metadata,
+        }),
+      );
     });
 
     it('keeps a missing contract retryable and surfaces DESTINATION_CONTRACT_NOT_FOUND', async () => {

@@ -12,7 +12,12 @@ import {
   Asset,
   BASE_FEE,
   Networks,
+  Address,
+  nativeToScVal,
+  rpc as SorobanRpc,
 } from '@stellar/stellar-sdk';
+import { StellarAddressValidator } from '../../../common/validators/stellar-address.validator.js';
+import { parseAmountToStroops } from '../../../common/utils/stellar-asset.util.js';
 import type { ExecuteTransactionParams } from '../interfaces/execute-transaction-params.interface.js';
 import type { TransactionResult } from '../interfaces/transaction-result.interface.js';
 import type { MergeAccountParams } from '../interfaces/merge-account-params.interface.js';
@@ -45,11 +50,17 @@ interface HorizonErrorResponse {
   stack?: string;
 }
 
+const CONTRACT_TRANSFER_TIMEOUT_MS = 30_000;
+const CONTRACT_TRANSFER_POLL_INTERVAL_MS = 1_000;
+const CONTRACT_TRANSFER_RETRY_DELAY_MS = 500;
+const CONTRACT_TRANSFER_MAX_SUBMIT_ATTEMPTS = 3;
+
 @Injectable()
 export class TransactionProvider {
   private readonly logger = new Logger(TransactionProvider.name);
   private readonly server: Horizon.Server;
   private readonly networkPassphrase: string;
+  private sorobanServer?: SorobanRpc.Server;
 
   constructor(private readonly configService: ConfigService) {
     const horizonUrl =
@@ -76,6 +87,19 @@ export class TransactionProvider {
     try {
       // Create keypair from ephemeral secret
       const sourceKeypair = Keypair.fromSecret(params.ephemeralSecret);
+
+      if (
+        StellarAddressValidator.isContractAddress(params.destinationAddress)
+      ) {
+        const contractResult = await this.executeContractSweepTransaction(
+          params,
+          sourceKeypair,
+        );
+        this.logger.log(
+          `Contract sweep transaction successful: ${contractResult.hash}`,
+        );
+        return contractResult;
+      }
 
       // Load source account
       const sourceAccount = await this.server.loadAccount(
@@ -134,6 +158,175 @@ export class TransactionProvider {
         `Sweep transaction failed: ${typedError.message}`,
       );
     }
+  }
+
+  private async executeContractSweepTransaction(
+    params: ExecuteTransactionParams,
+    sourceKeypair: Keypair,
+  ): Promise<TransactionResult> {
+    const sorobanServer = this.getSorobanServer();
+    const sourceAccount = await sorobanServer.getAccount(
+      sourceKeypair.publicKey(),
+    );
+    const asset = this.parseAsset(params.asset);
+    const contractId = asset.contractId(this.networkPassphrase);
+    const stroops = parseAmountToStroops(params.amount);
+
+    const transaction = new TransactionBuilder(sourceAccount, {
+      fee: BASE_FEE,
+      networkPassphrase: this.networkPassphrase,
+    })
+      .addOperation(
+        Operation.invokeContractFunction({
+          contract: contractId,
+          function: 'transfer',
+          args: [
+            Address.fromString(sourceKeypair.publicKey()).toScVal(),
+            Address.fromString(params.destinationAddress).toScVal(),
+            nativeToScVal(stroops, { type: 'i128' }),
+          ],
+        }),
+      )
+      .setTimeout(30)
+      .build();
+
+    const preparedTransaction =
+      await sorobanServer.prepareTransaction(transaction);
+    preparedTransaction.sign(sourceKeypair);
+
+    return this.submitAndConfirmContractTransfer(
+      sorobanServer,
+      preparedTransaction,
+    );
+  }
+
+  private getSorobanServer(): SorobanRpc.Server {
+    if (!this.sorobanServer) {
+      const sorobanRpcUrl = this.configService.getOrThrow<string>(
+        'stellar.sorobanRpcUrl',
+      );
+      this.sorobanServer = new SorobanRpc.Server(sorobanRpcUrl);
+    }
+
+    return this.sorobanServer;
+  }
+
+  private async submitAndConfirmContractTransfer(
+    sorobanServer: SorobanRpc.Server,
+    transaction: Awaited<ReturnType<SorobanRpc.Server['prepareTransaction']>>,
+  ): Promise<TransactionResult> {
+    const hash = Buffer.from(transaction.hash()).toString('hex');
+    const deadline = Date.now() + CONTRACT_TRANSFER_TIMEOUT_MS;
+    let lastError: unknown;
+
+    for (
+      let attempt = 0;
+      attempt < CONTRACT_TRANSFER_MAX_SUBMIT_ATTEMPTS;
+      attempt++
+    ) {
+      if (attempt > 0) {
+        let existing: SorobanRpc.Api.GetTransactionResponse | undefined;
+        try {
+          existing = await sorobanServer.getTransaction(hash);
+        } catch (error) {
+          lastError = error;
+        }
+
+        if (existing?.status === SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
+          return this.buildContractTransferResult(hash, existing.ledger);
+        }
+        if (existing?.status === SorobanRpc.Api.GetTransactionStatus.FAILED) {
+          throw new Error(`Contract transfer transaction ${hash} failed`);
+        }
+      }
+
+      let sendResult: SorobanRpc.Api.SendTransactionResponse;
+      try {
+        sendResult = await sorobanServer.sendTransaction(transaction);
+      } catch (error) {
+        lastError = error;
+        if (attempt + 1 >= CONTRACT_TRANSFER_MAX_SUBMIT_ATTEMPTS) {
+          throw error;
+        }
+        await this.wait(CONTRACT_TRANSFER_RETRY_DELAY_MS);
+        continue;
+      }
+
+      if (sendResult.status === 'ERROR') {
+        throw new Error(
+          `Contract transfer transaction rejected: ${JSON.stringify(
+            sendResult.errorResult ?? 'unknown',
+          )}`,
+        );
+      }
+
+      if (sendResult.status === 'TRY_AGAIN_LATER') {
+        lastError = new Error('Soroban RPC requested a retry');
+        if (attempt + 1 >= CONTRACT_TRANSFER_MAX_SUBMIT_ATTEMPTS) {
+          throw lastError;
+        }
+        await this.wait(CONTRACT_TRANSFER_RETRY_DELAY_MS);
+        continue;
+      }
+
+      return this.waitForContractTransfer(
+        sorobanServer,
+        sendResult.hash || hash,
+        deadline,
+      );
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Contract transfer transaction submission failed');
+  }
+
+  private async waitForContractTransfer(
+    sorobanServer: SorobanRpc.Server,
+    hash: string,
+    deadline: number,
+  ): Promise<TransactionResult> {
+    let lastError: unknown;
+
+    while (Date.now() < deadline) {
+      let transaction: SorobanRpc.Api.GetTransactionResponse | undefined;
+      try {
+        transaction = await sorobanServer.getTransaction(hash);
+      } catch (error) {
+        lastError = error;
+      }
+
+      if (transaction?.status === SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
+        return this.buildContractTransferResult(hash, transaction.ledger);
+      }
+      if (transaction?.status === SorobanRpc.Api.GetTransactionStatus.FAILED) {
+        throw new Error(`Contract transfer transaction ${hash} failed`);
+      }
+
+      await this.wait(CONTRACT_TRANSFER_POLL_INTERVAL_MS);
+    }
+
+    const detail = lastError instanceof Error ? `: ${lastError.message}` : '';
+    throw new Error(
+      `Contract transfer transaction ${hash} was not confirmed before timeout${detail}`,
+    );
+  }
+
+  private buildContractTransferResult(
+    hash: string,
+    rawLedger: number | string,
+  ): TransactionResult {
+    return {
+      hash,
+      ledger: this.toLedgerNumber(rawLedger),
+      successful: true,
+      timestamp: new Date(),
+      feeBump: false,
+    };
+  }
+
+  private wait(milliseconds: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, milliseconds));
   }
 
   /**

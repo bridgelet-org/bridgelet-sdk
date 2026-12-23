@@ -16,7 +16,7 @@ The request body delivered to your endpoint is always
 | `account.expired` | `SchedulerService.handleExpiredClaims()`  | An account passed its expiry and was swept to the recovery address.               |
 | `account.stuck`   | `SchedulerService.runStuckAccountCheck()` | An account stayed in `CLAIMING` or `PARTIAL_SWEEP` past the configured threshold. |
 | `sweep.completed` | `ClaimRedemptionProvider.redeemClaim()`   | A claim was redeemed and funds were swept.                                        |
-| `sweep.partial`   | `ClaimRedemptionProvider.redeemClaim()`   | The contract authorised the sweep but the Horizon payment did not settle.         |
+| `sweep.partial`   | `ClaimRedemptionProvider.redeemClaim()`   | The contract authorised the sweep but the payout did not settle.                  |
 | `sweep.failed`    | `ClaimRedemptionProvider.redeemClaim()`   | A redemption attempt failed.                                                      |
 
 ### `account.created`
@@ -111,27 +111,34 @@ Emitted on successful redemption. Funds are on their way to `destination`.
   "amount": "100.0000000",
   "asset": "native",
   "destination": "GBBD47UZQ5YLQYYTWTCB7X3DUEEVZMDVGFBRNZPMZDWQWKCFN3EOZQKQ",
+  "destinationType": "account",
   "txHash": "571a84bc59fefb3fd17fe167b9c76286e83c31972649441a2d09da87f5b997a7",
   "sweptAt": "2026-01-14T17:49:20.265Z",
   "metadata": { "integration_id": "webhook_123" }
 }
 ```
 
-| Field         | Type           | Notes                                     |
-| ------------- | -------------- | ----------------------------------------- |
-| `accountId`   | string         | Internal account UUID.                    |
-| `amount`      | string         | Amount swept.                             |
-| `asset`       | string         | `native`, or `CODE:ISSUER`.               |
-| `destination` | string         | Where the funds were sent.                |
-| `txHash`      | string         | Stellar tx hash — reconcile against this. |
-| `sweptAt`     | ISO 8601       | When the claim was recorded.              |
-| `metadata`    | object \| null | The account's sanitised metadata, if any. |
+| Field             | Type           | Notes                                          |
+| ----------------- | -------------- | ---------------------------------------------- |
+| `accountId`       | string         | Internal account UUID.                         |
+| `amount`          | string         | Amount swept.                                  |
+| `asset`           | string         | `native`, or `CODE:ISSUER`.                    |
+| `destination`     | string         | Where the funds were sent.                     |
+| `destinationType` | string         | `account` for `G...` or `contract` for `C...`. |
+| `txHash`          | string         | Stellar tx hash - reconcile against this.      |
+| `sweptAt`         | ISO 8601       | When the claim was recorded.                   |
+| `metadata`        | object \| null | The account's sanitised metadata, if any.      |
+
+`sweep.completed` covers both payout branches: classic `G...` destinations use
+a Horizon payment, and `C...` destinations use a SAC `transfer` on Soroban.
+`destinationType` reports which branch was used.
 
 ### `sweep.partial`
 
-The contract authorised the sweep but the Horizon payment did not settle. The
-account is left in `PARTIAL_SWEEP`; a retry with the **same claim token**
-resumes the payment without re-authorising the contract.
+The contract authorised the sweep but the payout (Horizon payment for `G...`, or
+SAC transfer for `C...`) did not settle. The account is left in `PARTIAL_SWEEP`;
+a retry with the **same claim token** resumes the payout without re-authorising
+the contract.
 
 ```json
 {

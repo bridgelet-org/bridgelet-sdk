@@ -392,4 +392,63 @@ describe('Claim redemption lifecycle (integration) [issue #820]', () => {
       1,
     );
   });
+
+  it('lands a C destination payout timeout in PARTIAL_SWEEP and retries through the same path', async () => {
+    allowContractDestinations = true;
+    transactionProvider.executeSweepTransaction.mockRejectedValueOnce(
+      new Error(
+        'Sweep transaction failed: Contract transfer transaction timed out',
+      ),
+    );
+
+    const first = await provider.redeemClaim(
+      VALID_TOKEN,
+      VALID_CONTRACT_DESTINATION,
+      '127.0.0.1',
+    );
+
+    expect(first).toEqual(
+      expect.objectContaining({
+        success: false,
+        isPartial: true,
+        destination: VALID_CONTRACT_DESTINATION,
+      }),
+    );
+    expect(account.status).toBe(AccountStatus.PARTIAL_SWEEP);
+    expect(transactionProvider.executeSweepTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        destinationAddress: VALID_CONTRACT_DESTINATION,
+        amount: account.amount,
+        asset: account.asset,
+      }),
+    );
+    expect(webhooksService.triggerEvent).toHaveBeenCalledWith(
+      'sweep.partial',
+      expect.objectContaining({
+        destination: VALID_CONTRACT_DESTINATION,
+      }),
+    );
+
+    const retry = await provider.redeemClaim(
+      VALID_TOKEN,
+      VALID_CONTRACT_DESTINATION,
+      '127.0.0.1',
+    );
+
+    expect(retry.success).toBe(true);
+    expect(account.status).toBe(AccountStatus.CLAIMED);
+    expect(transactionProvider.executeSweepTransaction).toHaveBeenCalledTimes(
+      2,
+    );
+    expect(
+      transactionProvider.executeSweepTransaction,
+    ).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        destinationAddress: VALID_CONTRACT_DESTINATION,
+        amount: account.amount,
+        asset: account.asset,
+      }),
+    );
+    expect(stellarService.executeSweep).toHaveBeenCalledTimes(1);
+  });
 });

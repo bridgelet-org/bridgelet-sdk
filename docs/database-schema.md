@@ -79,8 +79,8 @@ State transitions driven by `AccountsService`, `ClaimRedemptionProvider`,
 - `PENDING_PAYMENT` → `FAILED`: `PaymentMonitorProvider` on the non-retryable
   contract errors `TooManyPayments` / `InvalidAmount`.
 - `PENDING_CLAIM` / `PARTIAL_SWEEP` → `CLAIMING`: claim redemption acquires the row lock (`ClaimRedemptionProvider.redeemClaim`).
-- `CLAIMING` → `CLAIMED`: sweep + Horizon payment both succeed.
-- `CLAIMING` → `PARTIAL_SWEEP`: contract authorized but the Horizon payment failed; retried with `skipContractAuth=true`.
+- `CLAIMING` → `CLAIMED`: sweep + payout (Horizon or SAC transfer) both succeed.
+- `CLAIMING` → `PARTIAL_SWEEP`: contract authorized but the payout failed; retried with `skipContractAuth=true`.
 - `CLAIMING` → `PENDING_CLAIM` / `PARTIAL_SWEEP` (rollback): an unrecoverable
   sweep error. The account stays retryable; it is **not** promoted to `FAILED`.
 
