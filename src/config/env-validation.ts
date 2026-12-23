@@ -67,6 +67,15 @@ export function validateEnv(env: NodeJS.ProcessEnv = process.env): void {
   }
 
   if (
+    env.CLAIM_ALLOW_CONTRACT_DESTINATIONS !== undefined &&
+    env.CLAIM_ALLOW_CONTRACT_DESTINATIONS.trim() !== '' &&
+    env.CLAIM_ALLOW_CONTRACT_DESTINATIONS !== 'true' &&
+    env.CLAIM_ALLOW_CONTRACT_DESTINATIONS !== 'false'
+  ) {
+    errors.push('CLAIM_ALLOW_CONTRACT_DESTINATIONS must be "true" or "false"');
+  }
+
+  if (
     env.STELLAR_SWEEP_SIGNER_PROVIDER &&
     env.STELLAR_SWEEP_SIGNER_PROVIDER !== 'env-seed' &&
     env.STELLAR_SWEEP_SIGNER_PROVIDER !== 'kms'

@@ -42,9 +42,14 @@ import { WebhooksService } from '../webhooks/webhooks.service.js';
 import { KmsKeyProvider } from '../../common/crypto/kms-key.provider.js';
 import { SecretEncryptionUtil } from '../../common/crypto/secret-encryption.util.js';
 import { AccountEventsProvider } from '../account-events/providers/account-events.provider.js';
+import { CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY } from '../../config/claim-destinations.util.js';
 
 const VALID_DESTINATION =
   'GBULQKZ7SA56UKRI6LX2IB6XH3GJW2L34BMTOWMQFJBAQNPSHJJNOTGN';
+const VALID_CONTRACT_DESTINATION =
+  'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+const ISSUED_ASSET =
+  'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 const VALID_TOKEN = 'valid.jwt.token';
 const MOCK_TX_HASH = 'a'.repeat(64);
 const MOCK_ACCOUNT_CONTRACT_ID =
@@ -57,6 +62,7 @@ describe('Claim redemption lifecycle (integration) [issue #820]', () => {
   // return this same reference so status mutations are observable end to end.
   let account: Account;
   let statusSeenByContractCall: AccountStatus | undefined;
+  let allowContractDestinations = false;
 
   const claimsRepository = {
     findOne: jest.fn().mockResolvedValue(null),
@@ -87,7 +93,15 @@ describe('Claim redemption lifecycle (integration) [issue #820]', () => {
   };
 
   const configService = {
-    get: jest.fn().mockReturnValue('https://horizon-testnet.stellar.org'),
+    get: jest.fn((key: string) => {
+      if (key === CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY) {
+        return allowContractDestinations;
+      }
+      if (key === 'stellar.sorobanRpcUrl') {
+        return 'https://soroban-testnet.stellar.org';
+      }
+      return 'https://horizon-testnet.stellar.org';
+    }),
     getOrThrow: jest.fn().mockReturnValue('SWEEP_CONTROLLER_CONTRACT_ID'),
   };
 
@@ -138,6 +152,7 @@ describe('Claim redemption lifecycle (integration) [issue #820]', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    allowContractDestinations = false;
 
     account = {
       id: 'account-uuid-820',
@@ -186,6 +201,9 @@ describe('Claim redemption lifecycle (integration) [issue #820]', () => {
 
     jest
       .spyOn(ValidationProvider, 'assertDestinationExists')
+      .mockResolvedValue(undefined);
+    jest
+      .spyOn(ValidationProvider, 'assertDestinationContractExists')
       .mockResolvedValue(undefined);
     jest.spyOn(SecretEncryptionUtil, 'decrypt').mockReturnValue('test-secret');
 
@@ -330,5 +348,48 @@ describe('Claim redemption lifecycle (integration) [issue #820]', () => {
     expect(account.status).toBe(AccountStatus.PENDING_CLAIM);
     expect(stellarService.executeSweep).toHaveBeenCalledTimes(1);
     expect(transactionProvider.executeSweepTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a C destination when the flag is off without touching the DB', async () => {
+    await expect(
+      provider.redeemClaim(VALID_TOKEN, VALID_CONTRACT_DESTINATION),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'CONTRACT_DESTINATIONS_DISABLED',
+      },
+    });
+
+    expect(account.status).toBe(AccountStatus.PENDING_CLAIM);
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+    expect(stellarService.executeSweep).not.toHaveBeenCalled();
+    expect(
+      ValidationProvider.assertDestinationContractExists,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('redeems an issued asset to an enabled C destination without a trustline lookup', async () => {
+    allowContractDestinations = true;
+    account.asset = ISSUED_ASSET;
+
+    const result = await provider.redeemClaim(
+      VALID_TOKEN,
+      VALID_CONTRACT_DESTINATION,
+      '127.0.0.1',
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.destination).toBe(VALID_CONTRACT_DESTINATION);
+    expect(statusSeenByContractCall).toBe(AccountStatus.CLAIMING);
+    expect(account.status).toBe(AccountStatus.CLAIMED);
+    expect(ValidationProvider.assertDestinationExists).not.toHaveBeenCalled();
+    expect(
+      ValidationProvider.assertDestinationContractExists,
+    ).toHaveBeenCalledWith(
+      VALID_CONTRACT_DESTINATION,
+      'https://soroban-testnet.stellar.org',
+    );
+    expect(transactionProvider.executeSweepTransaction).toHaveBeenCalledTimes(
+      1,
+    );
   });
 });

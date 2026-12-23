@@ -257,6 +257,7 @@ SWEEP_CONTROLLER_CONTRACT_ID=CXXXX...    # SweepController that authorizes sweep
 # Security
 JWT_SECRET=your-secret-key
 CLAIM_TOKEN_EXPIRY=2592000  # 30 days
+CLAIM_ALLOW_CONTRACT_DESTINATIONS=false  # set true to allow C... destinations on POST /claims/redeem
 AUTH_CHALLENGE_TTL_SECONDS=300  # sender sign-in challenge lifetime (5 minutes)
 SENDER_TOKEN_TTL_SECONDS=3600   # sender JWT lifetime (1 hour)
 AUTH_DOMAIN=bridgelet.io        # domain bound into SEP-10-style challenges
@@ -267,6 +268,17 @@ NODE_ENV=development
 CLAIM_BASE_URL=http://localhost:3000  # base URL for claim links (`<base>/c/<token>`); production must set its own https URL
 RECLAMATION_CHECK_INTERVAL_MS=60000   # terminal-account cleanup interval (ms)
 ```
+
+**Contract destinations (#1292).** `POST /claims/redeem` always accepts classic
+`G...` account destinations. Set `CLAIM_ALLOW_CONTRACT_DESTINATIONS=true` to
+also accept Stellar contract destinations (`C...`); with the flag off (the
+default) a `C...` destination returns `400 CONTRACT_DESTINATIONS_DISABLED`.
+When enabled, the service verifies the contract instance exists through
+Soroban RPC `getLedgerEntries`; a missing instance returns `422
+DESTINATION_CONTRACT_NOT_FOUND` and leaves the claim retryable. Contract
+destinations skip the classic issued-asset trustline check, and muxed `M...`
+addresses remain rejected. Claim account event `details` include
+`destinationType` (`account` or `contract`).
 
 > **Redeploying `SWEEP_CONTROLLER_CONTRACT_ID`.** Each ephemeral account is
 > initialized with the controller ID in effect when it was created and stores it

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, Matches } from 'class-validator';
+import { IsString, IsNotEmpty } from 'class-validator';
+import { IsClaimDestination } from '../../../common/validators/is-claim-destination.validator.js';
 
 export class RedeemClaimDto {
   @ApiProperty({
@@ -18,7 +19,7 @@ export class RedeemClaimDto {
   @ApiProperty({
     example: 'GBBD47UZQ5YLQYYTWTCB7X3DUEEVZMDVGFBRNZPMZDWQWKCFN3EOZQKQ',
     description:
-      'Stellar wallet address to receive funds. Must start with G and be exactly 56 characters',
+      'Stellar destination address. Classic G addresses are always accepted. C contract addresses require CLAIM_ALLOW_CONTRACT_DESTINATIONS=true.',
   })
   @IsString({
     message: 'destinationAddress must be a string',
@@ -26,9 +27,6 @@ export class RedeemClaimDto {
   @IsNotEmpty({
     message: 'destinationAddress is required',
   })
-  @Matches(/^G[A-Z2-7]{55}$/, {
-    message:
-      'destinationAddress must be a valid Stellar address (starts with G and is 56 characters long)',
-  })
+  @IsClaimDestination()
   destinationAddress: string;
 }

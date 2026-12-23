@@ -9,8 +9,9 @@ import { ConfigService } from '@nestjs/config';
 import { Repository } from 'typeorm';
 import { Account } from '../../accounts/entities/account.entity.js';
 import { ValidationProvider } from './validation.provider.js';
-import { StrKey, Horizon, NotFoundError } from '@stellar/stellar-sdk';
+import { StrKey, Horizon, NotFoundError, xdr } from '@stellar/stellar-sdk';
 import { AccountStatus } from '../../accounts/enums/account-status.enum.js';
+import { CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY } from '../../../config/claim-destinations.util.js';
 
 const mockAccount = (overrides: Partial<Account> = {}): Account =>
   ({
@@ -27,8 +28,15 @@ const mockAccount = (overrides: Partial<Account> = {}): Account =>
 describe('ValidationProvider', () => {
   let provider: ValidationProvider;
   let repo: Repository<Account>;
+  let allowContractDestinations = false;
 
   beforeEach(async () => {
+    allowContractDestinations = false;
+    const configGet = jest.fn((key: string) =>
+      key === CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY
+        ? allowContractDestinations
+        : 'https://horizon-testnet.stellar.org',
+    );
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ValidationProvider,
@@ -39,9 +47,7 @@ describe('ValidationProvider', () => {
         {
           provide: ConfigService,
           useValue: {
-            get: jest
-              .fn()
-              .mockReturnValue('https://horizon-testnet.stellar.org'),
+            get: configGet,
           },
         },
       ],
@@ -602,6 +608,179 @@ describe('ValidationProvider', () => {
       ).resolves.toBeUndefined();
 
       expect(trustlineSpy).toHaveBeenCalledWith(destination, asset, '100');
+    });
+  });
+
+  describe('contract destinations (#1292)', () => {
+    const contractDestination =
+      'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+    const classicDestination =
+      'GBBM6BKZPEHWYO3E3YKRETPKQ5MRNWSKA722GHBMZABXD4F2J33665O';
+    const issuedAsset =
+      'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+    const dtoFor = (destinationAddress: string, asset: string) => ({
+      accountId: 'acc-123',
+      ephemeralPublicKey: 'GABC123',
+      ephemeralSecret: 'SABC123',
+      destinationAddress,
+      amount: '100',
+      asset,
+    });
+
+    it('rejects a C destination before querying when the flag is off', async () => {
+      const findOne = jest.spyOn(repo, 'findOne');
+
+      let caughtError: unknown;
+      try {
+        await provider.validateSweepParameters(
+          dtoFor(contractDestination, 'native'),
+        );
+      } catch (error) {
+        caughtError = error;
+      }
+
+      expect(caughtError).toBeInstanceOf(BadRequestException);
+      expect((caughtError as BadRequestException).getResponse()).toEqual({
+        statusCode: 400,
+        error: 'CONTRACT_DESTINATIONS_DISABLED',
+        code: 'CONTRACT_DESTINATIONS_DISABLED',
+        message: 'Contract destinations are disabled',
+      });
+      expect(findOne).not.toHaveBeenCalled();
+    });
+
+    it('skips the classic trustline check for enabled C destinations', async () => {
+      allowContractDestinations = true;
+      jest.spyOn(repo, 'findOne').mockResolvedValue(
+        mockAccount({
+          publicKey: 'GABC123',
+          amount: '100',
+          asset: issuedAsset,
+        }),
+      );
+      const trustlineSpy = jest
+        .spyOn(provider, 'assertDestinationTrustsAsset')
+        .mockResolvedValue();
+
+      await expect(
+        provider.validateSweepParameters(
+          dtoFor(contractDestination, issuedAsset),
+        ),
+      ).resolves.toBeUndefined();
+
+      expect(trustlineSpy).not.toHaveBeenCalled();
+    });
+
+    it('keeps the classic trustline check for G destinations when enabled', async () => {
+      allowContractDestinations = true;
+      jest.spyOn(repo, 'findOne').mockResolvedValue(
+        mockAccount({
+          publicKey: 'GABC123',
+          amount: '100',
+          asset: issuedAsset,
+        }),
+      );
+      const trustlineSpy = jest
+        .spyOn(provider, 'assertDestinationTrustsAsset')
+        .mockResolvedValue();
+
+      await provider.validateSweepParameters(
+        dtoFor(classicDestination, issuedAsset),
+      );
+
+      expect(trustlineSpy).toHaveBeenCalledWith(
+        classicDestination,
+        issuedAsset,
+        '100',
+      );
+    });
+
+    it('reports canSweep false for disabled C and true for enabled C', async () => {
+      jest.spyOn(repo, 'findOne').mockResolvedValue(
+        mockAccount({
+          publicKey: 'GABC123',
+          amount: '100',
+          asset: 'native',
+        }),
+      );
+
+      await expect(
+        provider.canSweep('acc-123', contractDestination),
+      ).resolves.toBe(false);
+
+      allowContractDestinations = true;
+      await expect(
+        provider.canSweep('acc-123', contractDestination),
+      ).resolves.toBe(true);
+    });
+
+    it('resolves when the contract instance ledger entry exists', async () => {
+      jest.restoreAllMocks();
+      const mockRpc = {
+        getLedgerEntries: jest
+          .fn()
+          .mockResolvedValue({ entries: [{ key: 'instance-entry' }] }),
+      };
+
+      await expect(
+        ValidationProvider.assertDestinationContractExists(
+          contractDestination,
+          mockRpc,
+        ),
+      ).resolves.toBeUndefined();
+
+      expect(mockRpc.getLedgerEntries).toHaveBeenCalledTimes(1);
+      const ledgerKey = mockRpc.getLedgerEntries.mock
+        .calls[0][0] as xdr.LedgerKey;
+      expect(ledgerKey.type).toBe('contractData');
+      expect(ledgerKey.contractData.key.type).toBe(
+        'scvLedgerKeyContractInstance',
+      );
+      expect(ledgerKey.contractData.durability).toBe(
+        xdr.ContractDataDurability.persistent,
+      );
+    });
+
+    it('throws DESTINATION_CONTRACT_NOT_FOUND when the ledger has no entry', async () => {
+      jest.restoreAllMocks();
+      const mockRpc = {
+        getLedgerEntries: jest.fn().mockResolvedValue({ entries: [] }),
+      };
+
+      let caughtError: unknown;
+      try {
+        await ValidationProvider.assertDestinationContractExists(
+          contractDestination,
+          mockRpc,
+        );
+      } catch (error) {
+        caughtError = error;
+      }
+
+      expect(caughtError).toBeInstanceOf(UnprocessableEntityException);
+      expect(
+        (caughtError as UnprocessableEntityException).getResponse(),
+      ).toEqual({
+        statusCode: 422,
+        error: 'DESTINATION_CONTRACT_NOT_FOUND',
+        code: 'DESTINATION_CONTRACT_NOT_FOUND',
+        message: 'Destination contract does not exist on Stellar network',
+      });
+    });
+
+    it('propagates Soroban RPC errors unchanged', async () => {
+      jest.restoreAllMocks();
+      const rpcError = new Error('Soroban RPC timeout');
+      const mockRpc = {
+        getLedgerEntries: jest.fn().mockRejectedValueOnce(rpcError),
+      };
+
+      await expect(
+        ValidationProvider.assertDestinationContractExists(
+          contractDestination,
+          mockRpc,
+        ),
+      ).rejects.toBe(rpcError);
     });
   });
 });

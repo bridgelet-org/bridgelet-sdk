@@ -28,6 +28,7 @@ import { WebhooksService } from '../../webhooks/webhooks.service.js';
 import { ClaimAuditProvider } from './claim-audit.provider.js';
 import { ValidationProvider } from '../../sweeps/providers/validation.provider.js';
 import { AccountEventsProvider } from '../../account-events/providers/account-events.provider.js';
+import { CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY } from '../../../config/claim-destinations.util.js';
 
 @Injectable()
 export class ClaimRedemptionProvider {
@@ -85,11 +86,38 @@ export class ClaimRedemptionProvider {
       throw error;
     }
 
-    StellarAddressValidator.assertValid(destinationAddress);
-    await ValidationProvider.assertDestinationExists(
-      destinationAddress,
-      this.configService.get<string>('stellar.horizonUrl'),
-    );
+    const allowContractDestinations =
+      this.configService.get<boolean>(
+        CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY,
+      ) === true;
+    const isContractDestination =
+      StellarAddressValidator.isContractAddress(destinationAddress);
+
+    if (isContractDestination && !allowContractDestinations) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'CONTRACT_DESTINATIONS_DISABLED',
+        code: 'CONTRACT_DESTINATIONS_DISABLED',
+        message: 'Contract destinations are disabled',
+      });
+    }
+
+    StellarAddressValidator.assertValid(destinationAddress, {
+      allowContractAddress: isContractDestination,
+    });
+    const destinationType = isContractDestination ? 'contract' : 'account';
+
+    if (isContractDestination) {
+      await ValidationProvider.assertDestinationContractExists(
+        destinationAddress,
+        this.configService.get<string>('stellar.sorobanRpcUrl'),
+      );
+    } else {
+      await ValidationProvider.assertDestinationExists(
+        destinationAddress,
+        this.configService.get<string>('stellar.horizonUrl'),
+      );
+    }
 
     // Atomically acquire the claim slot using SELECT FOR UPDATE.
     // This prevents concurrent requests from both passing the status check.
@@ -167,7 +195,10 @@ export class ClaimRedemptionProvider {
         await this.accountEventsProvider.record({
           accountId: locked.id,
           type: 'claim_started',
-          details: { partialRetry: wasPartial },
+          details: {
+            partialRetry: wasPartial,
+            destinationType,
+          },
           manager,
         });
         return { locked, wasPartialOnEntry: wasPartial };
@@ -250,6 +281,7 @@ export class ClaimRedemptionProvider {
             assetCode: this.eventAssetCode(account.asset),
             reason: sweepResult.error ?? 'unknown',
             contractAuthHash: sweepResult.contractAuthHash,
+            destinationType,
           },
         });
 
@@ -318,6 +350,7 @@ export class ClaimRedemptionProvider {
               amount: account.amount,
               assetCode: this.eventAssetCode(account.asset),
               claimId: savedClaim.id,
+              destinationType,
             },
             manager,
           });
@@ -394,6 +427,7 @@ export class ClaimRedemptionProvider {
         details: {
           reason: typedError.message,
           revertedTo: revertStatus,
+          destinationType,
         },
       });
 

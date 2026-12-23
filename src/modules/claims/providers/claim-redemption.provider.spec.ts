@@ -1,6 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken, getDataSourceToken } from '@nestjs/typeorm';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { ClaimRedemptionProvider } from './claim-redemption.provider.js';
 import { TokenVerificationProvider } from './token-verification.provider.js';
 import { Claim } from '../entities/claim.entity.js';
@@ -14,6 +18,7 @@ import { ClaimAuditProvider } from './claim-audit.provider.js';
 import { KmsKeyProvider } from '../../../common/crypto/kms-key.provider.js';
 import { ValidationProvider } from '../../sweeps/providers/validation.provider.js';
 import { AccountEventsProvider } from '../../account-events/providers/account-events.provider.js';
+import { CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY } from '../../../config/claim-destinations.util.js';
 
 describe('ClaimRedemptionProvider', () => {
   let provider: ClaimRedemptionProvider;
@@ -48,6 +53,8 @@ describe('ClaimRedemptionProvider', () => {
 
   const VALID_DESTINATION =
     'GBULQKZ7SA56UKRI6LX2IB6XH3GJW2L34BMTOWMQFJBAQNPSHJJNOTGN';
+  const CONTRACT_DESTINATION =
+    'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
   const VALID_TOKEN = 'valid.jwt.token';
 
   const mockAccount: Partial<Account> = {
@@ -130,7 +137,23 @@ describe('ClaimRedemptionProvider', () => {
     };
   }
 
-  async function buildModule(dataSourceValue: object) {
+  async function buildModule(
+    dataSourceValue: object,
+    {
+      allowContractDestinations = false,
+      sorobanRpcUrl = 'mock-soroban-rpc-url',
+    }: {
+      allowContractDestinations?: boolean;
+      sorobanRpcUrl?: string;
+    } = {},
+  ) {
+    const configGet = jest.fn((key: string) => {
+      if (key === CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY) {
+        return allowContractDestinations;
+      }
+      if (key === 'stellar.sorobanRpcUrl') return sorobanRpcUrl;
+      return 'mock-value';
+    });
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ClaimRedemptionProvider,
@@ -148,7 +171,7 @@ describe('ClaimRedemptionProvider', () => {
         {
           provide: ConfigService,
           useValue: {
-            get: jest.fn().mockReturnValue('mock-value'),
+            get: configGet,
             getOrThrow: jest.fn().mockReturnValue('a'.repeat(64)),
           },
         },
@@ -196,6 +219,9 @@ describe('ClaimRedemptionProvider', () => {
     mockWebhooksService.triggerEvent.mockResolvedValue(undefined);
     jest
       .spyOn(ValidationProvider, 'assertDestinationExists')
+      .mockResolvedValue(undefined);
+    jest
+      .spyOn(ValidationProvider, 'assertDestinationContractExists')
       .mockResolvedValue(undefined);
   });
 
@@ -791,6 +817,151 @@ describe('ClaimRedemptionProvider', () => {
       // Leaves account in PENDING_CLAIM without acquiring DB lock
       expect(ds.transaction).not.toHaveBeenCalled();
       expect(mockSweepsService.executeSweep).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('contract destinations (#1292)', () => {
+    const getRecordedEvents = () =>
+      mockAccountEventsProvider.record.mock.calls.map(
+        (call) =>
+          call[0] as {
+            type: string;
+            details?: Record<string, unknown>;
+          },
+      );
+
+    it('rejects a C destination with CONTRACT_DESTINATIONS_DISABLED when the flag is off', async () => {
+      const ds = makeHappyPathDataSource();
+      const p = await buildModule(ds, { allowContractDestinations: false });
+
+      let caughtError: unknown;
+      try {
+        await p.redeemClaim(VALID_TOKEN, CONTRACT_DESTINATION);
+      } catch (error) {
+        caughtError = error;
+      }
+
+      expect(caughtError).toBeInstanceOf(BadRequestException);
+      expect((caughtError as BadRequestException).getResponse()).toEqual({
+        statusCode: 400,
+        error: 'CONTRACT_DESTINATIONS_DISABLED',
+        code: 'CONTRACT_DESTINATIONS_DISABLED',
+        message: 'Contract destinations are disabled',
+      });
+      expect(
+        ValidationProvider.assertDestinationContractExists,
+      ).not.toHaveBeenCalled();
+      expect(ds.transaction).not.toHaveBeenCalled();
+      expect(mockSweepsService.executeSweep).not.toHaveBeenCalled();
+    });
+
+    it('does not fall back to Horizon for a C destination when enabled', async () => {
+      const ds = makeHappyPathDataSource();
+      const p = await buildModule(ds, {
+        allowContractDestinations: true,
+        sorobanRpcUrl: 'https://soroban.example.test',
+      });
+
+      await p.redeemClaim(VALID_TOKEN, CONTRACT_DESTINATION);
+
+      expect(
+        ValidationProvider.assertDestinationContractExists,
+      ).toHaveBeenCalledWith(
+        CONTRACT_DESTINATION,
+        'https://soroban.example.test',
+      );
+      expect(ValidationProvider.assertDestinationExists).not.toHaveBeenCalled();
+      expect(mockSweepsService.executeSweep).toHaveBeenCalledWith(
+        expect.objectContaining({
+          destinationAddress: CONTRACT_DESTINATION,
+        }),
+      );
+
+      const events = getRecordedEvents();
+      expect(
+        events.find((event) => event.type === 'claim_started')?.details,
+      ).toEqual(expect.objectContaining({ destinationType: 'contract' }));
+      expect(events.find((event) => event.type === 'claimed')?.details).toEqual(
+        expect.objectContaining({ destinationType: 'contract' }),
+      );
+    });
+
+    it('keeps a missing contract retryable and surfaces DESTINATION_CONTRACT_NOT_FOUND', async () => {
+      const ds = makeHappyPathDataSource();
+      const p = await buildModule(ds, { allowContractDestinations: true });
+      const contractError = new UnprocessableEntityException({
+        statusCode: 422,
+        error: 'DESTINATION_CONTRACT_NOT_FOUND',
+        code: 'DESTINATION_CONTRACT_NOT_FOUND',
+        message: 'Destination contract does not exist on Stellar network',
+      });
+      jest
+        .spyOn(ValidationProvider, 'assertDestinationContractExists')
+        .mockRejectedValueOnce(contractError);
+
+      await expect(
+        p.redeemClaim(VALID_TOKEN, CONTRACT_DESTINATION),
+      ).rejects.toBe(contractError);
+
+      expect(ds.transaction).not.toHaveBeenCalled();
+      expect(mockAccountsRepository.update).not.toHaveBeenCalled();
+      expect(mockSweepsService.executeSweep).not.toHaveBeenCalled();
+    });
+
+    it('records destinationType on a partial event for C destinations', async () => {
+      const ds = makeHappyPathDataSource();
+      const p = await buildModule(ds, { allowContractDestinations: true });
+      mockSweepsService.executeSweep.mockResolvedValueOnce({
+        success: false,
+        isPartial: true,
+        contractAuthHash: 'contract-auth-hash',
+        error: 'Horizon offline',
+      });
+
+      await p.redeemClaim(VALID_TOKEN, CONTRACT_DESTINATION);
+
+      expect(
+        getRecordedEvents().find((event) => event.type === 'partial_sweep')
+          ?.details,
+      ).toEqual(expect.objectContaining({ destinationType: 'contract' }));
+    });
+
+    it('records destinationType on a failure event for C destinations', async () => {
+      const ds = makeHappyPathDataSource();
+      const p = await buildModule(ds, { allowContractDestinations: true });
+      mockSweepsService.executeSweep.mockRejectedValueOnce(
+        new Error('sweep failed'),
+      );
+
+      await expect(
+        p.redeemClaim(VALID_TOKEN, CONTRACT_DESTINATION),
+      ).rejects.toThrow('sweep failed');
+
+      expect(
+        getRecordedEvents().find((event) => event.type === 'claim_failed')
+          ?.details,
+      ).toEqual(expect.objectContaining({ destinationType: 'contract' }));
+    });
+
+    it('leaves G destinations on the Horizon path when the flag is on', async () => {
+      const ds = makeHappyPathDataSource();
+      const p = await buildModule(ds, { allowContractDestinations: true });
+
+      await p.redeemClaim(VALID_TOKEN, VALID_DESTINATION);
+
+      expect(ValidationProvider.assertDestinationExists).toHaveBeenCalledWith(
+        VALID_DESTINATION,
+        'mock-value',
+      );
+      expect(
+        ValidationProvider.assertDestinationContractExists,
+      ).not.toHaveBeenCalled();
+      expect(mockSweepsService.executeSweep).toHaveBeenCalledWith(
+        expect.objectContaining({ destinationAddress: VALID_DESTINATION }),
+      );
+      expect(
+        getRecordedEvents().find((event) => event.type === 'claimed')?.details,
+      ).toEqual(expect.objectContaining({ destinationType: 'account' }));
     });
   });
 });

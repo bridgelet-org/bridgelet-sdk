@@ -66,6 +66,21 @@ describe('StellarAddressValidator', () => {
       ).toBe(true);
     });
 
+    it('identifies only contract addresses with isContractAddress', () => {
+      expect(StellarAddressValidator.isContractAddress(contractAddress)).toBe(
+        true,
+      );
+      expect(StellarAddressValidator.isContractAddress(validAddress)).toBe(
+        false,
+      );
+      expect(StellarAddressValidator.isContractAddress(muxedAccount)).toBe(
+        false,
+      );
+      expect(StellarAddressValidator.isContractAddress(wrongPrefix)).toBe(
+        false,
+      );
+    });
+
     it('rejects a muxed account by default', () => {
       expect(StellarAddressValidator.isValid(muxedAccount)).toBe(false);
     });

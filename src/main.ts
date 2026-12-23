@@ -1,6 +1,7 @@
 import './tracing.js';
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
+import { claimDestinationValidationExceptionFactory } from './common/validators/claim-destination-validation-exception.factory.js';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
 import { PinoLoggerService } from './common/logger/pino-logger.service.js';
@@ -17,6 +18,7 @@ async function bootstrap() {
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      exceptionFactory: claimDestinationValidationExceptionFactory,
     }),
   );
 

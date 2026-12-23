@@ -8,8 +8,15 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
-import { Horizon, NotFoundError } from '@stellar/stellar-sdk';
+import {
+  Contract,
+  Horizon,
+  NotFoundError,
+  rpc,
+  xdr,
+} from '@stellar/stellar-sdk';
 import { Account } from '../../accounts/entities/account.entity.js';
+import { CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY } from '../../../config/claim-destinations.util.js';
 import type { SweepExecutionRequest } from '../interfaces/execute-sweep.interface.js';
 import { AccountStatus } from '../../accounts/enums/account-status.enum.js';
 import { StellarAddressValidator } from '../../../common/validators/stellar-address.validator.js';
@@ -28,6 +35,16 @@ interface DestinationBalance {
 
 interface HorizonAccountWithBalances {
   balances?: DestinationBalance[];
+}
+
+interface SorobanLedgerEntriesResponse {
+  entries?: unknown[];
+}
+
+interface SorobanRpcServerLike {
+  getLedgerEntries: (
+    ...keys: xdr.LedgerKey[]
+  ) => Promise<SorobanLedgerEntriesResponse>;
 }
 
 @Injectable()
@@ -70,6 +87,43 @@ export class ValidationProvider {
       destinationAddress,
       horizonServerOrUrl,
     );
+  }
+
+  public async assertDestinationContractExists(
+    destinationAddress: string,
+    sorobanRpcServerOrUrl?: SorobanRpcServerLike | string,
+  ): Promise<void> {
+    return ValidationProvider.assertDestinationContractExists(
+      destinationAddress,
+      sorobanRpcServerOrUrl,
+    );
+  }
+
+  public static async assertDestinationContractExists(
+    destinationAddress: string,
+    sorobanRpcServerOrUrl?: SorobanRpcServerLike | string,
+  ): Promise<void> {
+    const server = ValidationProvider.resolveSorobanRpcServer(
+      sorobanRpcServerOrUrl,
+    );
+    const contract = new Contract(destinationAddress);
+    const instanceKey = xdr.LedgerKey.contractData(
+      new xdr.LedgerKeyContractData({
+        contract: contract.address().toScAddress(),
+        key: xdr.ScVal.scvLedgerKeyContractInstance(),
+        durability: xdr.ContractDataDurability.persistent,
+      }),
+    );
+    const response = await server.getLedgerEntries(instanceKey);
+
+    if (!response.entries || response.entries.length === 0) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        error: 'DESTINATION_CONTRACT_NOT_FOUND',
+        code: 'DESTINATION_CONTRACT_NOT_FOUND',
+        message: 'Destination contract does not exist on Stellar network',
+      });
+    }
   }
 
   /**
@@ -179,6 +233,33 @@ export class ValidationProvider {
     return new Horizon.Server(url);
   }
 
+  private static resolveSorobanRpcServer(
+    serverOrUrl?: SorobanRpcServerLike | string,
+  ): SorobanRpcServerLike {
+    if (
+      serverOrUrl &&
+      typeof serverOrUrl === 'object' &&
+      typeof serverOrUrl.getLedgerEntries === 'function'
+    ) {
+      return serverOrUrl;
+    }
+
+    const url =
+      typeof serverOrUrl === 'string' && serverOrUrl.trim() !== ''
+        ? serverOrUrl
+        : process.env.STELLAR_SOROBAN_RPC_URL ||
+          'https://soroban-testnet.stellar.org';
+    return new rpc.Server(url);
+  }
+
+  private areContractDestinationsEnabled(): boolean {
+    return (
+      this.configService.get<boolean>(
+        CLAIM_ALLOW_CONTRACT_DESTINATIONS_CONFIG_KEY,
+      ) === true
+    );
+  }
+
   private static handleDestinationLoadError(error: unknown): never {
     let isNotFound = false;
     if (error instanceof NotFoundError) {
@@ -219,9 +300,22 @@ export class ValidationProvider {
       `Validating sweep parameters for account: ${sweepExecutionRequest.accountId}`,
     );
 
-    // Validate destination address
+    const isContractDestination = StellarAddressValidator.isContractAddress(
+      sweepExecutionRequest.destinationAddress,
+    );
+
+    if (isContractDestination && !this.areContractDestinationsEnabled()) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'CONTRACT_DESTINATIONS_DISABLED',
+        code: 'CONTRACT_DESTINATIONS_DISABLED',
+        message: 'Contract destinations are disabled',
+      });
+    }
+
     StellarAddressValidator.assertValid(
       sweepExecutionRequest.destinationAddress,
+      { allowContractAddress: isContractDestination },
     );
 
     // Validate account exists, is in correct state, and has not been
@@ -297,11 +391,13 @@ export class ValidationProvider {
     // #991: verify the destination can receive this asset BEFORE the sweep
     // contract is invoked. Otherwise a missing/lower trustline fails at the
     // final Horizon payment, after the contract is already in Swept state.
-    await this.assertDestinationTrustsAsset(
-      sweepExecutionRequest.destinationAddress,
-      account.asset,
-      account.amount,
-    );
+    if (!isContractDestination) {
+      await this.assertDestinationTrustsAsset(
+        sweepExecutionRequest.destinationAddress,
+        account.asset,
+        account.amount,
+      );
+    }
 
     this.logger.log(
       `Validation passed for account: ${sweepExecutionRequest.accountId}`,
@@ -324,7 +420,15 @@ export class ValidationProvider {
       if (account.status !== AccountStatus.PENDING_CLAIM) return false;
       if (new Date() > account.expiresAt) return false;
 
-      StellarAddressValidator.assertValid(destinationAddress);
+      const isContractDestination =
+        StellarAddressValidator.isContractAddress(destinationAddress);
+      if (isContractDestination && !this.areContractDestinationsEnabled()) {
+        return false;
+      }
+
+      StellarAddressValidator.assertValid(destinationAddress, {
+        allowContractAddress: isContractDestination,
+      });
       return true;
     } catch {
       return false;

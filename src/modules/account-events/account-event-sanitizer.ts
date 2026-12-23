@@ -27,7 +27,9 @@ function keyParts(key: string): string[] {
 }
 
 function isSensitiveKey(key: string): boolean {
-  return keyParts(key).some((part) => SENSITIVE_KEY_PARTS.has(part));
+  const parts = keyParts(key);
+  if (parts.join('') === 'destinationtype') return false;
+  return parts.some((part) => SENSITIVE_KEY_PARTS.has(part));
 }
 
 function sanitizeString(value: string): string {
