@@ -130,6 +130,26 @@ describe('ClaimsController', () => {
         mockClaimsService.relaySmartAccountDeployment,
       ).toHaveBeenCalledWith('test-token', 'AAAA', expect.any(String));
     });
+
+    it('POST /claims/smart-account/relay forwards smart-account-kit func/auth', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/claims/smart-account/relay')
+        .send({
+          claimToken: 'test-token',
+          func: 'AAAA',
+          auth: ['BBBB'],
+        });
+      expect(response.status).toBe(201);
+      expect(
+        mockClaimsService.relaySmartAccountDeployment,
+      ).toHaveBeenCalledWith(
+        'test-token',
+        undefined,
+        expect.any(String),
+        'AAAA',
+        ['BBBB'],
+      );
+    });
   });
 
   describe('Smart-account relay route guards', () => {

@@ -20,6 +20,114 @@ interface CreateContractV2Shape {
   };
 }
 
+export interface SmartAccountDeploymentFunction {
+  func: string;
+  auth: string[];
+}
+
+function assertCreateContractV2Wasm(
+  func: {
+    type?: string;
+    createContractV2?: CreateContractV2Shape;
+  },
+  allowedWasmHash: string,
+): void {
+  if (func?.type !== 'hostFunctionTypeCreateContractV2') {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+
+  const create = func.createContractV2;
+  const executable = create?.executable;
+  if (executable?.type !== 'contractExecutableWasm') {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+
+  let deployedWasmHash: string;
+  try {
+    deployedWasmHash = Buffer.from(
+      executable.wasmHash?.toBytes?.() ?? [],
+    ).toString('hex');
+  } catch {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+
+  if (deployedWasmHash !== allowedWasmHash.trim().toLowerCase()) {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+}
+
+function decodeBase64Xdr(value: unknown): Buffer {
+  if (typeof value !== 'string') {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+  const xdr = value.trim();
+  if (
+    xdr.length === 0 ||
+    xdr.length > SMART_ACCOUNT_RELAY_MAX_XDR_CHARS ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(xdr)
+  ) {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+  const bytes = Buffer.from(xdr, 'base64');
+  if (bytes.length === 0 || bytes.length > SMART_ACCOUNT_RELAY_MAX_XDR_BYTES) {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+  return bytes;
+}
+
+/**
+ * Validates the shared-deployer `{ func, auth }` deployment payload emitted by
+ * smart-account-kit. The channels relayer constructs and fee-bumps the envelope,
+ * so there is no transaction fee envelope to inspect here; its max-fee policy
+ * is configured on the relayer side.
+ */
+export function validateSmartAccountDeploymentFunction(
+  { func, auth }: SmartAccountDeploymentFunction,
+  allowedWasmHash: string,
+): { estimatedFeeStroops: bigint } {
+  if (!isNonEmptyString(func) || !Array.isArray(auth) || auth.length === 0) {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+  if (auth.length > 16) {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+
+  const funcBytes = decodeBase64Xdr(func);
+  let totalBytes = funcBytes.length;
+  let hostFunction: StellarSdk.xdr.HostFunction | null;
+  try {
+    hostFunction = StellarSdk.xdr.HostFunction.fromXdr(funcBytes);
+  } catch {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+  if (
+    hostFunction === null ||
+    hostFunction.type !== 'hostFunctionTypeCreateContractV2'
+  ) {
+    throw new InvalidSmartAccountDeploymentError();
+  }
+  assertCreateContractV2Wasm(hostFunction, allowedWasmHash);
+
+  for (const entry of auth) {
+    const entryBytes = decodeBase64Xdr(entry);
+    totalBytes += entryBytes.length;
+    if (totalBytes > SMART_ACCOUNT_RELAY_MAX_XDR_BYTES) {
+      throw new InvalidSmartAccountDeploymentError();
+    }
+    try {
+      StellarSdk.xdr.SorobanAuthorizationEntry.fromXdr(entryBytes);
+    } catch {
+      throw new InvalidSmartAccountDeploymentError();
+    }
+  }
+
+  return { estimatedFeeStroops: 0n };
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 interface OperationShape {
   type?: string;
   func?: {

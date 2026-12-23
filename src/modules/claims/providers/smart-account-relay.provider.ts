@@ -26,6 +26,7 @@ import {
   InvalidSmartAccountDeploymentError,
   SMART_ACCOUNT_SPONSORSHIP_MAX_FEE_STROOPS,
   validateSmartAccountDeployment,
+  validateSmartAccountDeploymentFunction,
 } from './smart-account-deployment.validator.js';
 import { ClaimSponsorship } from '../entities/claim-sponsorship.entity.js';
 import { SmartAccountRelayResponseDto } from '../dto/smart-account-relay-response.dto.js';
@@ -63,6 +64,12 @@ interface RelayerPayload {
   status?: unknown;
 }
 
+interface DeploymentSubmission {
+  transactionXdr?: string;
+  func?: string;
+  auth?: string[];
+}
+
 @Injectable()
 export class SmartAccountRelayProvider {
   private readonly logger = new Logger(SmartAccountRelayProvider.name);
@@ -85,8 +92,10 @@ export class SmartAccountRelayProvider {
 
   async relaySmartAccountDeployment(
     claimToken: string,
-    transactionXdr: string,
+    transactionXdr: string | undefined,
     ip?: string | null,
+    kitFunc?: string,
+    kitAuth?: string[],
   ): Promise<SmartAccountRelayResponseDto> {
     const config = getSmartAccountSponsorshipConfig(this.configService);
     if (!config) {
@@ -111,13 +120,32 @@ export class SmartAccountRelayProvider {
     }
 
     let estimatedFeeStroops: bigint;
+    let submission: DeploymentSubmission;
     try {
-      const validated = validateSmartAccountDeployment(
-        transactionXdr,
-        config.smartAccountWasmHash,
-        this.getNetworkPassphrase(),
-      );
-      estimatedFeeStroops = validated.estimatedFeeStroops;
+      const hasTransaction = transactionXdr !== undefined;
+      const hasFunction = kitFunc !== undefined || kitAuth !== undefined;
+      if (hasTransaction === hasFunction) {
+        throw new InvalidSmartAccountDeploymentError();
+      }
+      if (hasTransaction) {
+        const validated = validateSmartAccountDeployment(
+          transactionXdr,
+          config.smartAccountWasmHash,
+          this.getNetworkPassphrase(),
+        );
+        estimatedFeeStroops = validated.estimatedFeeStroops;
+        submission = { transactionXdr };
+      } else {
+        if (kitFunc === undefined || !kitAuth) {
+          throw new InvalidSmartAccountDeploymentError();
+        }
+        const validated = validateSmartAccountDeploymentFunction(
+          { func: kitFunc, auth: kitAuth },
+          config.smartAccountWasmHash,
+        );
+        estimatedFeeStroops = validated.estimatedFeeStroops;
+        submission = { func: kitFunc, auth: kitAuth };
+      }
     } catch (error) {
       if (error instanceof InvalidSmartAccountDeploymentError) {
         this.rejectionsCounter.inc({ reason: 'invalid_transaction' });
@@ -196,7 +224,7 @@ export class SmartAccountRelayProvider {
 
     let relayerResult: RelayerSubmissionResult;
     try {
-      relayerResult = await this.submitToRelayer(config, transactionXdr.trim());
+      relayerResult = await this.submitToRelayer(config, submission);
     } catch (error) {
       const failureCode =
         error instanceof RelayerSubmissionError
@@ -230,11 +258,22 @@ export class SmartAccountRelayProvider {
 
   private async submitToRelayer(
     config: SmartAccountSponsorshipConfig,
-    transactionXdr: string,
+    submission: DeploymentSubmission,
   ): Promise<RelayerSubmissionResult> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), RELAYER_TIMEOUT_MS);
     let response: Response;
+    const body =
+      submission.transactionXdr !== undefined
+        ? {
+            transaction_xdr: submission.transactionXdr.trim(),
+            fee_bump: true,
+            max_fee: Number(SMART_ACCOUNT_SPONSORSHIP_MAX_FEE_STROOPS),
+          }
+        : {
+            func: submission.func,
+            auth: submission.auth,
+          };
 
     try {
       response = await fetch(config.relayerUrl, {
@@ -243,11 +282,7 @@ export class SmartAccountRelayProvider {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${config.relayerApiKey}`,
         },
-        body: JSON.stringify({
-          transaction_xdr: transactionXdr,
-          fee_bump: true,
-          max_fee: Number(SMART_ACCOUNT_SPONSORSHIP_MAX_FEE_STROOPS),
-        }),
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
     } catch (error) {

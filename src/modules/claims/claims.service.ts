@@ -40,9 +40,20 @@ export class ClaimsService {
 
   public async relaySmartAccountDeployment(
     claimToken: string,
-    transactionXdr: string,
+    transactionXdr: string | undefined,
     ip?: string | null,
+    kitFunc?: string,
+    kitAuth?: string[],
   ): Promise<SmartAccountRelayResponseDto> {
+    if (kitFunc !== undefined || kitAuth !== undefined) {
+      return this.smartAccountRelayProvider.relaySmartAccountDeployment(
+        claimToken,
+        transactionXdr,
+        ip,
+        kitFunc,
+        kitAuth,
+      );
+    }
     return this.smartAccountRelayProvider.relaySmartAccountDeployment(
       claimToken,
       transactionXdr,

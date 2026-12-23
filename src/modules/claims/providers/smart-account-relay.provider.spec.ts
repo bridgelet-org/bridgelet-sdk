@@ -32,6 +32,40 @@ const VALID_XDR = new StellarSdk.TransactionBuilder(sourceAccount, {
   .setTimeout(30)
   .build()
   .toXDR();
+const VALID_FUNC = StellarSdk.xdr.HostFunction.hostFunctionTypeCreateContractV2(
+  new StellarSdk.xdr.CreateContractArgsV2({
+    contractIdPreimage:
+      StellarSdk.xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+        new StellarSdk.xdr.ContractIdPreimageFromAddress({
+          address: StellarSdk.Address.fromString(
+            keypair.publicKey(),
+          ).toScAddress(),
+          salt: Buffer.alloc(32, 5),
+        }),
+      ),
+    executable: StellarSdk.xdr.ContractExecutable.contractExecutableWasm(
+      Buffer.from(NETWORK_HASH, 'hex'),
+    ),
+    constructorArgs: [],
+  }),
+).toXDR('base64');
+const VALID_AUTH = new StellarSdk.xdr.SorobanAuthorizationEntry({
+  credentials:
+    StellarSdk.xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+  rootInvocation: new StellarSdk.xdr.SorobanAuthorizedInvocation({
+    function:
+      StellarSdk.xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new StellarSdk.xdr.InvokeContractArgs({
+          contractAddress: StellarSdk.Address.fromString(
+            keypair.publicKey(),
+          ).toScAddress(),
+          functionName: 'deploy',
+          args: [],
+        }),
+      ),
+    subInvocations: [],
+  }),
+}).toXDR('base64');
 
 function mockResponse(status: number, body: unknown): Response {
   return {
@@ -347,6 +381,86 @@ describe('SmartAccountRelayProvider', () => {
     const logged = JSON.stringify(warn.mock.calls);
     expect(logged).not.toContain('relayer-secret-key');
     expect(logged).not.toContain(config['app.relayerUrl']);
+  });
+
+  it('forwards a smart-account-kit func/auth deployment unchanged', async () => {
+    fetchMock.mockResolvedValue(
+      mockResponse(200, {
+        success: true,
+        data: {
+          id: 'relayer-kit-1',
+          hash: 'EF'.repeat(32),
+          status: 'submitted',
+        },
+      }),
+    );
+
+    const result = await provider.relaySmartAccountDeployment(
+      'token',
+      undefined,
+      '203.0.113.9',
+      VALID_FUNC,
+      [VALID_AUTH],
+    );
+
+    expect(manager.create).toHaveBeenCalledWith(
+      ClaimSponsorship,
+      expect.objectContaining({
+        accountId: ACCOUNT_ID,
+        status: 'pending',
+        estimatedFeeStroops: '0',
+        ipHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      }),
+    );
+    const requestInit = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(JSON.parse(requestInit.body as string)).toEqual({
+      func: VALID_FUNC,
+      auth: [VALID_AUTH],
+    });
+    expect(requestInit.headers).toEqual({
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer relayer-secret-key',
+    });
+    expect(sponsorshipRepository.update).toHaveBeenCalledWith(
+      savedSponsorship.id,
+      expect.objectContaining({
+        status: 'submitted',
+        transactionHash: 'ef'.repeat(32),
+        relayerTransactionId: 'relayer-kit-1',
+      }),
+    );
+    expect(result).toEqual({
+      success: true,
+      txHash: 'ef'.repeat(32),
+      transactionId: 'relayer-kit-1',
+      status: 'submitted',
+    });
+  });
+
+  it('rejects ambiguous or incomplete deployment payloads before reservation', async () => {
+    const attempts: Array<
+      Parameters<SmartAccountRelayProvider['relaySmartAccountDeployment']>
+    > = [
+      ['token', VALID_XDR, '203.0.113.1', VALID_FUNC, [VALID_AUTH]],
+      ['token', undefined, '203.0.113.1', VALID_FUNC],
+      ['token', undefined, '203.0.113.1', undefined, [VALID_AUTH]],
+      ['token', undefined, '203.0.113.1'],
+    ];
+
+    for (const args of attempts) {
+      await expect(
+        provider.relaySmartAccountDeployment(...args),
+      ).rejects.toThrow(
+        new BadRequestException(
+          SMART_ACCOUNT_RELAY_INVALID_TRANSACTION_MESSAGE,
+        ),
+      );
+    }
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rejectionsCounter.inc).toHaveBeenCalledWith({
+      reason: 'invalid_transaction',
+    });
   });
 
   it('accepts only normalized response fields from the relayer', async () => {
