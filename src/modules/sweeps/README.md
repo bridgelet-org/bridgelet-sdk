@@ -19,8 +19,10 @@ The order of operations is strict and intentional:
    destination and the contract nonce with the sweep signing key.
 3. **Authorize (submit)** - `SweepController.execute_sweep()` is invoked on
    Soroban, moving the contract into `Swept` state.
-4. **Transfer** - `TransactionProvider.executeSweepTransaction()` submits a
-   classic payment to Horizon, actually moving the funds.
+4. **Transfer** - `TransactionProvider.executeSweepTransaction()` moves the
+   funds. Classic `G...` destinations use a Horizon payment; `C...` destinations
+   receive a SAC `transfer` invocation on Soroban signed by the ephemeral account
+   The destination type selects the branch.
 
 ```mermaid
 sequenceDiagram
@@ -48,8 +50,14 @@ sequenceDiagram
     Note over S,H: Past this point the contract is in Swept state.
 
     S->>T: 4. executeSweepTransaction(params)
-    T->>H: submit payment
-    H-->>T: hash, ledger, successful
+    alt G... destination
+        T->>H: submit classic payment
+        H-->>T: hash, ledger, successful
+    else C... destination
+        T->>SR: getAccount + prepareTransfer
+        T->>SR: sendTransaction + poll getTransaction
+        SR-->>T: hash, ledger, successful
+    end
     T-->>S: TransactionResult
 
     S-->>C: SweepResult
@@ -57,15 +65,21 @@ sequenceDiagram
 
 ### Failure between steps 3 and 4
 
-If step 3 succeeds and step 4 fails, the contract is in `Swept` state but **no
-funds have moved**. This is logged as a critical error for manual recovery and
-is deliberately **not** retried automatically - re-invoking `execute_sweep()`
-would revert on-chain.
+If step 3 succeeds and step 4 fails, the contract is in `Swept` state but the
+payout may not have settled. This is logged as a critical error for manual
+recovery and is deliberately **not** retried automatically - re-invoking
+`execute_sweep()` would revert on-chain.
+
+For `C...` destinations, an ambiguous submit is resolved by looking the signed
+transaction up by hash before resubmitting it; a transfer that already landed
+is returned instead of paid twice. A later retry re-simulates the transfer, so
+a balance already drained by the first payout fails rather than paying again.
 
 The retry path is driven by the orchestrator (`ClaimRedemptionProvider`), which
 re-enters with `skipContractAuth: true`. `SweepsService` then synthesises the
 auth hash deterministically from the same inputs, so the audit trail is
-preserved without touching the contract again.
+preserved without touching the contract again. Retrying a `C...` destination
+uses the same SAC transfer branch as the original attempt.
 
 ### Reclaiming the base reserve
 

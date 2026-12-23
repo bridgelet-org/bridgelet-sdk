@@ -167,12 +167,12 @@ export class SweepsService {
       );
     }
 
-    // Step 4: Execute the classic Horizon payment to move funds.
-    // The SDK — not the contract — moves the funds here. The SweepController
-    // only authorized the sweep and marked the account swept; it holds no
-    // balance and never calls TokenClient. The payout below is a classic
-    // Horizon payment from the ephemeral account's own `G...` address (where
-    // the sender funded it).
+    // Step 4: Execute the payout to move funds (Horizon for G..., SAC for C...).
+    // The SDK does not rely on the contract to move the funds here. The
+    // SweepController only authorized the sweep and marked the account swept;
+    // it holds no balance and never calls TokenClient. The payout branches on
+    // destination: a classic Horizon payment for `G...`, or a Soroban SAC
+    // transfer for `C...`, both from the ephemeral account the sender funded.
     // We catch errors here and return a structured partial result
     // (isPartial: true) instead of propagating them: the contract may
     // already be in Swept state by this point and a thrown exception
@@ -195,7 +195,7 @@ export class SweepsService {
       const message = error instanceof Error ? error.message : String(error);
       const stack = error instanceof Error ? error.stack : undefined;
       this.logger.error(
-        `PARTIAL sweep: contract authorized but Horizon payment failed for ` +
+        `PARTIAL sweep: contract authorized but payout failed for ` +
           `account ${sweepExecutionRequest.accountId}. Contract auth hash: ` +
           `${contractAuthHash}. Error: ${message}`,
         stack,

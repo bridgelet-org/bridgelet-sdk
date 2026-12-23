@@ -276,9 +276,12 @@ default) a `C...` destination returns `400 CONTRACT_DESTINATIONS_DISABLED`.
 When enabled, the service verifies the contract instance exists through
 Soroban RPC `getLedgerEntries`; a missing instance returns `422
 DESTINATION_CONTRACT_NOT_FOUND` and leaves the claim retryable. Contract
-destinations skip the classic issued-asset trustline check, and muxed `M...`
-addresses remain rejected. Claim account event `details` include
-`destinationType` (`account` or `contract`).
+destinations skip the classic issued-asset trustline check, are paid with a SAC
+`transfer` from the temporary account (the fee is paid by that temporary
+account, not the recipient), and keep retrying through the same branch after a
+`PARTIAL_SWEEP`. Muxed `M...` addresses remain rejected. Claim account event
+`details` and the `sweep.completed` webhook include `destinationType` (`account`
+or `contract`).
 
 > **Redeploying `SWEEP_CONTROLLER_CONTRACT_ID`.** Each ephemeral account is
 > initialized with the controller ID in effect when it was created and stores it
