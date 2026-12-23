@@ -1,0 +1,535 @@
+{
+  "issue": "#1291",
+  "generatedAt": "2026-12-23T07:21:12.653Z",
+  "durationSeconds": 133.958,
+  "environment": {
+    "node": "v24.18.0",
+    "stellarSdk": "17.4.0 (spike package)",
+    "smartAccountKit": "0.11.1",
+    "network": "testnet",
+    "horizonUrl": "https://horizon-testnet.stellar.org",
+    "sorobanRpcUrl": "https://soroban-testnet.stellar.org",
+    "nativeSacId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "sweepControllerContractId": "CAJB4RRM5JRPXLITC5JUA7Q3LU2WQJDRPXVKMORXWHJJBPZRYWDJ5V4S",
+    "ephemeralAccountWasmHash": "5e667ea0687341bdccc81538492143b573777dd04b2450cdeb89b02cee62c58e",
+    "smartAccountWasmHash": "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+    "webauthnVerifierAddress": "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
+    "relayerUrl": "https://smart-account-relayer-proxy.sdf-ecosystem.workers.dev",
+    "configuredSigner": "GALKY6OWILRTVRUW5ARMY4LVVV652VMHVHOYW2KCMQGLXAZKDK2L7VMB",
+    "fundingSecretSource": "ephemeral master account funded by Friendbot"
+  },
+  "funding": {
+    "masterFriendbot": {
+      "hash": "9d51cb27b8f8374a57b9baf9abdf7f97502feb3122525f2e15bb7ab8a16a12f8",
+      "ledger": null
+    },
+    "signer": null,
+    "sender": "2bd5aace8c2e2dcbec0b9ea2fdb184e866e9810cc78e49c55d4cc29b769f4d66",
+    "issuer": "c8c5d0d157a59ddd2d996f6c69f70a796fe46ce949776d93ecf1c0a1d307acf6",
+    "masterBalances": [
+      {
+        "assetType": "native",
+        "assetCode": "XLM",
+        "assetIssuer": null,
+        "balance": "9799.9999800"
+      }
+    ]
+  },
+  "smartAccount": {
+    "contractId": "CD6FZ374QZKZVBFYR63ELSPSKG5NH2Z5SZZQIEGAWW4TXEL67WPWELSB",
+    "reused": false,
+    "credentialId": "1AZp9OcoexnD8KHJg9oKgRxarCLuWIPXiSYWJaDF6Hk",
+    "deploymentTxHash": "24c6559408f4cd5c0bfbf2e5dc924c797e6d61802e0330277fe7c9f9d8ac4927",
+    "deploymentTx": {
+      "hash": "24c6559408f4cd5c0bfbf2e5dc924c797e6d61802e0330277fe7c9f9d8ac4927",
+      "ledger": 6397342,
+      "successful": true,
+      "sourceAccount": "GBUONZCITJ3ODYCA442IR2DDJVRP2TQGZRMCE6KKRWUE2FMKV5ZFS6CH",
+      "feeAccount": "GCNJB6V5YIODDSSCWXZ2VOKMRPRVZ2V723RRQS6STXE6NWTGVOJY35CN",
+      "maxFeeStroops": "166569",
+      "feeChargedStroops": "142331",
+      "feeChargedXlm": "0.0142331",
+      "operationCount": 1
+    },
+    "submission": "relayer proxy via createWallet({ autoSubmit: true })"
+  },
+  "issuedSetup": {
+    "senderTrustline": "f043c7d04166ee1e92e241f5c229b846564fd684efa1928a1bfe0247a843535e",
+    "issuerFunding": {
+      "hash": "e783e305c688098cb7861db8b51e1eb9289b783765109f084fe3ebca9fca9c29",
+      "ledger": 6397345,
+      "successful": true,
+      "sourceAccount": "GDOLTTBBMXB6MAJLXBPLMIWKH4CEJWYGC4WUZCSM7KFOZUCNQE5FU6AI",
+      "feeAccount": "GDOLTTBBMXB6MAJLXBPLMIWKH4CEJWYGC4WUZCSM7KFOZUCNQE5FU6AI",
+      "maxFeeStroops": "100",
+      "feeChargedStroops": "100",
+      "feeChargedXlm": "0.0000100",
+      "operationCount": 1
+    }
+  },
+  "scenarios": {
+    "native": {
+      "label": "native-xlm",
+      "asset": "native",
+      "checks": {
+        "ephemeralCreated": true,
+        "monitorDetectedPayment": true,
+        "monitorRecordedPayment": true,
+        "accountInfoAfterRecord": {
+          "status": "1",
+          "expiry_ledger": 6398077,
+          "payment_received": true,
+          "payment_count": 1,
+          "recovery_address": "GCUH5LQNEXPEI5RCXNKDKDNN4KTJBL4SKHM7L7X6DXDSZ44QXVQZSIQR"
+        },
+        "controllerAcceptedContractDestination": true,
+        "sweepNonceIncremented": true,
+        "accountInfoAfterSweep": {
+          "status": "2",
+          "expiry_ledger": 6398077,
+          "payment_received": true,
+          "payment_count": 1,
+          "recovery_address": "GCUH5LQNEXPEI5RCXNKDKDNN4KTJBL4SKHM7L7X6DXDSZ44QXVQZSIQR"
+        },
+        "sacTransferSucceeded": true,
+        "destinationBalanceIncreasedByPayment": true,
+        "finalAccountInfo": {
+          "status": "2",
+          "expiry_ledger": 6398077,
+          "payment_received": true,
+          "payment_count": 1,
+          "recovery_address": "GCUH5LQNEXPEI5RCXNKDKDNN4KTJBL4SKHM7L7X6DXDSZ44QXVQZSIQR"
+        }
+      },
+      "transactions": {
+        "createAccount": {
+          "hash": "710673907822c49f97f3d753ab983517c874c354d9bc15e4f79e51e0163a23f8",
+          "ledger": 6397346,
+          "successful": true,
+          "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "maxFeeStroops": "100",
+          "feeChargedStroops": "100",
+          "feeChargedXlm": "0.0000100",
+          "operationCount": 1
+        },
+        "createEphemeralAccountCycle": [
+          {
+            "hash": "710673907822c49f97f3d753ab983517c874c354d9bc15e4f79e51e0163a23f8",
+            "ledger": 6397346,
+            "successful": true,
+            "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "maxFeeStroops": "100",
+            "feeChargedStroops": "100",
+            "feeChargedXlm": "0.0000100",
+            "operationCount": 1
+          },
+          {
+            "hash": "fe53e2bdbfbbda8811d207eb60f5564ceb31b642272d3f1452052acd862b8891",
+            "ledger": 6397347,
+            "successful": true,
+            "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "maxFeeStroops": "24951",
+            "feeChargedStroops": "17972",
+            "feeChargedXlm": "0.0017972",
+            "operationCount": 1
+          },
+          {
+            "hash": "aa047fd408addc6c2214db7a0fb672131a859687c11463d7009bab53cd42a28a",
+            "ledger": 6397348,
+            "successful": true,
+            "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "maxFeeStroops": "107723",
+            "feeChargedStroops": "90048",
+            "feeChargedXlm": "0.0090048",
+            "operationCount": 1
+          }
+        ],
+        "deployContract": {
+          "hash": "fe53e2bdbfbbda8811d207eb60f5564ceb31b642272d3f1452052acd862b8891",
+          "ledger": 6397347,
+          "successful": true,
+          "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "maxFeeStroops": "24951",
+          "feeChargedStroops": "17972",
+          "feeChargedXlm": "0.0017972",
+          "operationCount": 1
+        },
+        "initializeContract": {
+          "hash": "aa047fd408addc6c2214db7a0fb672131a859687c11463d7009bab53cd42a28a",
+          "ledger": 6397348,
+          "successful": true,
+          "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "maxFeeStroops": "107723",
+          "feeChargedStroops": "90048",
+          "feeChargedXlm": "0.0090048",
+          "operationCount": 1
+        },
+        "inboundPayment": {
+          "hash": "dc6fe9bb3ac46021ce04271cf89cf2accde224e10863e05cba5d867978102c62",
+          "ledger": 6397349,
+          "successful": true,
+          "sourceAccount": "GCUH5LQNEXPEI5RCXNKDKDNN4KTJBL4SKHM7L7X6DXDSZ44QXVQZSIQR",
+          "feeAccount": "GCUH5LQNEXPEI5RCXNKDKDNN4KTJBL4SKHM7L7X6DXDSZ44QXVQZSIQR",
+          "maxFeeStroops": "100",
+          "feeChargedStroops": "100",
+          "feeChargedXlm": "0.0000100",
+          "operationCount": 1
+        },
+        "monitorObservedPayment": {
+          "hash": "dc6fe9bb3ac46021ce04271cf89cf2accde224e10863e05cba5d867978102c62",
+          "amount": "0.5000000",
+          "assetType": "native",
+          "assetCode": null,
+          "assetIssuer": null
+        },
+        "recordPaymentSimulation": {
+          "cpuInsns": "852047",
+          "memBytes": null,
+          "diskReadBytes": "0",
+          "writeBytes": "996",
+          "footprintReadOnly": 1,
+          "footprintReadWrite": 1,
+          "minResourceFeeStroops": "40094",
+          "minResourceFeeXlm": "0.0040094"
+        },
+        "recordPayment": {
+          "hash": "c2baffafcf44ff1bb1c140637cb51f2decbda295828a064283a8ec01ddaf446b",
+          "ledger": 6397350,
+          "successful": true,
+          "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "maxFeeStroops": "40194",
+          "feeChargedStroops": "31234",
+          "feeChargedXlm": "0.0031234",
+          "operationCount": 1
+        },
+        "executeSweepSimulation": {
+          "cpuInsns": "3421006",
+          "memBytes": null,
+          "diskReadBytes": "0",
+          "writeBytes": "1616",
+          "footprintReadOnly": 2,
+          "footprintReadWrite": 2,
+          "minResourceFeeStroops": "59731",
+          "minResourceFeeXlm": "0.0059731"
+        },
+        "executeSweep": {
+          "hash": "859368ba27fbd4f6736f79eb44c087b4c8d8b515c2d57e350d157cf4aed76ea4",
+          "ledger": 6397351,
+          "successful": true,
+          "sourceAccount": "GALKY6OWILRTVRUW5ARMY4LVVV652VMHVHOYW2KCMQGLXAZKDK2L7VMB",
+          "feeAccount": "GALKY6OWILRTVRUW5ARMY4LVVV652VMHVHOYW2KCMQGLXAZKDK2L7VMB",
+          "maxFeeStroops": "59831",
+          "feeChargedStroops": "48657",
+          "feeChargedXlm": "0.0048657",
+          "operationCount": 1
+        },
+        "sacTransfer": {
+          "hash": "13530d8d631a66ea137a8318272518d6bc9d371d875b50411aacd724b2f7f75a",
+          "status": "SUCCESS",
+          "simulation": {
+            "cpuInsns": "242286",
+            "memBytes": null,
+            "diskReadBytes": "144",
+            "writeBytes": "368",
+            "footprintReadOnly": 1,
+            "footprintReadWrite": 2,
+            "minResourceFeeStroops": "151967",
+            "minResourceFeeXlm": "0.0151967"
+          },
+          "transaction": {
+            "hash": "13530d8d631a66ea137a8318272518d6bc9d371d875b50411aacd724b2f7f75a",
+            "ledger": 6397353,
+            "successful": true,
+            "sourceAccount": "GCVAEG537T6PWZPIPFZ2ZSMGRSASFWDTRWDTBTD4272NFFRPJ7EZ6JOS",
+            "feeAccount": "GCVAEG537T6PWZPIPFZ2ZSMGRSASFWDTRWDTBTD4272NFFRPJ7EZ6JOS",
+            "maxFeeStroops": "152067",
+            "feeChargedStroops": "128816",
+            "feeChargedXlm": "0.0128816",
+            "operationCount": 1
+          }
+        }
+      },
+      "balances": {
+        "ephemeralBeforePayment": [
+          {
+            "assetType": "native",
+            "assetCode": "XLM",
+            "assetIssuer": null,
+            "balance": "2.0000000"
+          }
+        ],
+        "destinationBeforeTransfer": {
+          "stroops": "0",
+          "amount": "0.0000000",
+          "balanceEntryMissing": false,
+          "simulation": {
+            "cpuInsns": "147696",
+            "memBytes": null,
+            "diskReadBytes": "0",
+            "writeBytes": "0",
+            "footprintReadOnly": 2,
+            "footprintReadWrite": 0,
+            "minResourceFeeStroops": "6504",
+            "minResourceFeeXlm": "0.0006504"
+          }
+        },
+        "ephemeralBeforeTransfer": [
+          {
+            "assetType": "native",
+            "assetCode": "XLM",
+            "assetIssuer": null,
+            "balance": "2.5000000"
+          }
+        ],
+        "destinationAfterTransfer": {
+          "stroops": "5000000",
+          "amount": "0.5000000",
+          "balanceEntryMissing": false,
+          "simulation": {
+            "cpuInsns": "169359",
+            "memBytes": null,
+            "diskReadBytes": "0",
+            "writeBytes": "0",
+            "footprintReadOnly": 2,
+            "footprintReadWrite": 0,
+            "minResourceFeeStroops": "6510",
+            "minResourceFeeXlm": "0.0006510"
+          }
+        },
+        "ephemeralAfterTransfer": [
+          {
+            "assetType": "native",
+            "assetCode": "XLM",
+            "assetIssuer": null,
+            "balance": "1.9871184"
+          }
+        ]
+      },
+      "failureStage": null,
+      "failureMessage": null,
+      "errors": [],
+      "ephemeralPublicKey": "GCVAEG537T6PWZPIPFZ2ZSMGRSASFWDTRWDTBTD4272NFFRPJ7EZ6JOS",
+      "ephemeralContractId": "CAXNGUAKOOECMWUIWUAFRD3GMVENZNEWELG7SB6JFG6STQWK3GESUUS3",
+      "assetSacId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "sweepNonceBefore": "14",
+      "authSignatureHex": "a601420f52fe18d6afbf42c04b9a14298f2e0d0c46e39bed7a1b0259db94b07184013d3b80cbc7a6f03dc7c64d1f56600236115d4ba1ed75f807b77695e6fe0e",
+      "sweepNonceAfter": "15"
+    },
+    "issued": {
+      "label": "issued-asset",
+      "asset": "SPIKE:GDOLTTBBMXB6MAJLXBPLMIWKH4CEJWYGC4WUZCSM7KFOZUCNQE5FU6AI",
+      "checks": {
+        "ephemeralCreated": true,
+        "monitorDetectedPayment": true,
+        "monitorRecordedPayment": true,
+        "accountInfoAfterRecord": {
+          "status": "1",
+          "expiry_ledger": 6398086,
+          "payment_received": true,
+          "payment_count": 1,
+          "recovery_address": "GCUH5LQNEXPEI5RCXNKDKDNN4KTJBL4SKHM7L7X6DXDSZ44QXVQZSIQR"
+        },
+        "controllerAcceptedContractDestination": true,
+        "sweepNonceIncremented": true,
+        "accountInfoAfterSweep": {
+          "status": "2",
+          "expiry_ledger": 6398086,
+          "payment_received": true,
+          "payment_count": 1,
+          "recovery_address": "GCUH5LQNEXPEI5RCXNKDKDNN4KTJBL4SKHM7L7X6DXDSZ44QXVQZSIQR"
+        }
+      },
+      "transactions": {
+        "createAccount": {
+          "hash": "b92de11ef732ab2f2a9a50d08139ccb8181a7639aa239121d7861bd04bfba267",
+          "ledger": 6397354,
+          "successful": true,
+          "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "maxFeeStroops": "100",
+          "feeChargedStroops": "100",
+          "feeChargedXlm": "0.0000100",
+          "operationCount": 1
+        },
+        "createEphemeralAccountCycle": [
+          {
+            "hash": "b92de11ef732ab2f2a9a50d08139ccb8181a7639aa239121d7861bd04bfba267",
+            "ledger": 6397354,
+            "successful": true,
+            "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "maxFeeStroops": "100",
+            "feeChargedStroops": "100",
+            "feeChargedXlm": "0.0000100",
+            "operationCount": 1
+          },
+          {
+            "hash": "73aa814d9547226332a3e8cd0aa48a07f39f3ecc2a8ab83c6001773996207928",
+            "ledger": 6397356,
+            "successful": true,
+            "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "maxFeeStroops": "24951",
+            "feeChargedStroops": "17972",
+            "feeChargedXlm": "0.0017972",
+            "operationCount": 1
+          },
+          {
+            "hash": "bf7967429848c4b985b7536e9d45b3e4ed112b8bf7160fc45bb14f83d114e10d",
+            "ledger": 6397358,
+            "successful": true,
+            "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+            "maxFeeStroops": "107723",
+            "feeChargedStroops": "90047",
+            "feeChargedXlm": "0.0090047",
+            "operationCount": 1
+          }
+        ],
+        "deployContract": {
+          "hash": "73aa814d9547226332a3e8cd0aa48a07f39f3ecc2a8ab83c6001773996207928",
+          "ledger": 6397356,
+          "successful": true,
+          "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "maxFeeStroops": "24951",
+          "feeChargedStroops": "17972",
+          "feeChargedXlm": "0.0017972",
+          "operationCount": 1
+        },
+        "initializeContract": {
+          "hash": "bf7967429848c4b985b7536e9d45b3e4ed112b8bf7160fc45bb14f83d114e10d",
+          "ledger": 6397358,
+          "successful": true,
+          "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "maxFeeStroops": "107723",
+          "feeChargedStroops": "90047",
+          "feeChargedXlm": "0.0090047",
+          "operationCount": 1
+        },
+        "inboundPayment": {
+          "hash": "51b23f66c318c7a6372353cb92bd5cc88b16f3b7f3cc412e9388e8854ecfe6be",
+          "ledger": 6397360,
+          "successful": true,
+          "sourceAccount": "GCUH5LQNEXPEI5RCXNKDKDNN4KTJBL4SKHM7L7X6DXDSZ44QXVQZSIQR",
+          "feeAccount": "GCUH5LQNEXPEI5RCXNKDKDNN4KTJBL4SKHM7L7X6DXDSZ44QXVQZSIQR",
+          "maxFeeStroops": "100",
+          "feeChargedStroops": "100",
+          "feeChargedXlm": "0.0000100",
+          "operationCount": 1
+        },
+        "monitorObservedPayment": {
+          "hash": "51b23f66c318c7a6372353cb92bd5cc88b16f3b7f3cc412e9388e8854ecfe6be",
+          "amount": "5.0000000",
+          "assetType": "credit_alphanum12",
+          "assetCode": "SPIKE",
+          "assetIssuer": "GDOLTTBBMXB6MAJLXBPLMIWKH4CEJWYGC4WUZCSM7KFOZUCNQE5FU6AI"
+        },
+        "recordPaymentSimulation": {
+          "cpuInsns": "852047",
+          "memBytes": null,
+          "diskReadBytes": "0",
+          "writeBytes": "996",
+          "footprintReadOnly": 1,
+          "footprintReadWrite": 1,
+          "minResourceFeeStroops": "40094",
+          "minResourceFeeXlm": "0.0040094"
+        },
+        "recordPayment": {
+          "hash": "237a5449f33b74cad54472b7d599021cfcc5a15126da256ea33d14041c336a70",
+          "ledger": 6397361,
+          "successful": true,
+          "sourceAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "feeAccount": "GD3BV2Y2W2TL4U25K3EIUSWAAZB2YCBVZUN7E7WRDOGOPLFNYWUSO7SJ",
+          "maxFeeStroops": "40194",
+          "feeChargedStroops": "31233",
+          "feeChargedXlm": "0.0031233",
+          "operationCount": 1
+        },
+        "executeSweepSimulation": {
+          "cpuInsns": "3421006",
+          "memBytes": null,
+          "diskReadBytes": "0",
+          "writeBytes": "1616",
+          "footprintReadOnly": 2,
+          "footprintReadWrite": 2,
+          "minResourceFeeStroops": "59730",
+          "minResourceFeeXlm": "0.0059730"
+        },
+        "executeSweep": {
+          "hash": "8a2582ab36a0d084c05f786be703a80f0d8f2d14e408dd6f5a069c0df7f1ccac",
+          "ledger": 6397362,
+          "successful": true,
+          "sourceAccount": "GALKY6OWILRTVRUW5ARMY4LVVV652VMHVHOYW2KCMQGLXAZKDK2L7VMB",
+          "feeAccount": "GALKY6OWILRTVRUW5ARMY4LVVV652VMHVHOYW2KCMQGLXAZKDK2L7VMB",
+          "maxFeeStroops": "59830",
+          "feeChargedStroops": "48657",
+          "feeChargedXlm": "0.0048657",
+          "operationCount": 1
+        }
+      },
+      "balances": {
+        "ephemeralBeforePayment": [
+          {
+            "assetType": "credit_alphanum12",
+            "assetCode": "SPIKE",
+            "assetIssuer": "GDOLTTBBMXB6MAJLXBPLMIWKH4CEJWYGC4WUZCSM7KFOZUCNQE5FU6AI",
+            "balance": "0.0000000"
+          },
+          {
+            "assetType": "native",
+            "assetCode": "XLM",
+            "assetIssuer": null,
+            "balance": "1.9999900"
+          }
+        ],
+        "destinationBeforeTransfer": {
+          "stroops": "0",
+          "amount": "0.0000000",
+          "balanceEntryMissing": true,
+          "simulation": null
+        },
+        "ephemeralBeforeTransfer": [
+          {
+            "assetType": "credit_alphanum12",
+            "assetCode": "SPIKE",
+            "assetIssuer": "GDOLTTBBMXB6MAJLXBPLMIWKH4CEJWYGC4WUZCSM7KFOZUCNQE5FU6AI",
+            "balance": "5.0000000"
+          },
+          {
+            "assetType": "native",
+            "assetCode": "XLM",
+            "assetIssuer": null,
+            "balance": "1.9999900"
+          }
+        ]
+      },
+      "failureStage": "sac_transfer_to_contract_destination",
+      "failureMessage": "SAC transfer simulation failed: HostError: Error(Storage, MissingValue)",
+      "errors": [
+        "Error: SAC transfer simulation failed: HostError: Error(Storage, MissingValue)\n    at invokeSacTransfer (file:///C:/Users/HP/OneDrive/Desktop/bridgelet-sdk/scripts/spikes/payout-to-contract-spike.mjs:441:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async runScenario (file:///C:/Users/HP/OneDrive/Desktop/bridgelet-sdk/scripts/spikes/payout-to-contract-spike.mjs:796:22)\n    at async main (file:///C:/Users/HP/OneDrive/Desktop/bridgelet-sdk/scripts/spikes/payout-to-contract-spike.mjs:899:26)"
+      ],
+      "ephemeralPublicKey": "GAORYDS7P46K4YHTPVXXWM6XRWF4WXVYH6CT4BP2HN3275DL2A277GI5",
+      "ephemeralContractId": "CCPNU4PHZM3QK4JFWKOYKCLHDUU2IQLALL2FUYWDXGLK3O3DLHFTRX6Y",
+      "assetSacId": "CBH4E7SLWR7DZSJ5NOBQNX6AP2LMEG2GOGBRAPDPJB2ZISPRIHWEOLOM",
+      "sweepNonceBefore": "15",
+      "authSignatureHex": "ef5bb63292de809b82a40bff40cb93a61ecdb888dc0312bb7202d3f67052f67253d29ca3ded3f46c1c13a4729b8abda8900d1079e37bfd6df6ffffd2c3d26801",
+      "sweepNonceAfter": "16"
+    }
+  },
+  "decision": {
+    "nativeXlmGo": true,
+    "issuedAssetGo": false,
+    "issuedAssetRequiredForGo": false,
+    "issuedAssetFailure": "SAC transfer simulation failed: HostError: Error(Storage, MissingValue)",
+    "overallGo": true
+  }
+}
