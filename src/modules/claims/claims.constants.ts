@@ -1,0 +1,1 @@
+export const SMART_ACCOUNT_RELAY_IP_LIMIT = 5;

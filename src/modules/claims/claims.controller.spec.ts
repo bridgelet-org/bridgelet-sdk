@@ -6,6 +6,7 @@ import { ClaimsController } from './claims.controller.js';
 import { ClaimsService } from './claims.service.js';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { SmartAccountRelayEnabledGuard } from './guards/smart-account-relay-enabled.guard.js';
 
 describe('ClaimsController', () => {
   let app: INestApplication;
@@ -15,6 +16,9 @@ describe('ClaimsController', () => {
     findClaimById: jest.fn().mockResolvedValue({ id: 'test-id' }),
     verifyClaimToken: jest.fn().mockResolvedValue({ valid: true }),
     redeemClaim: jest.fn().mockResolvedValue({ txHash: '0x123' }),
+    relaySmartAccountDeployment: jest
+      .fn()
+      .mockResolvedValue({ success: true, txHash: 'a'.repeat(64) }),
   };
 
   beforeEach(async () => {
@@ -28,6 +32,8 @@ describe('ClaimsController', () => {
       ],
     })
       .overrideGuard(ThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(SmartAccountRelayEnabledGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
@@ -112,6 +118,46 @@ describe('ClaimsController', () => {
         'test-token',
         'test-addr',
       );
+    });
+
+    it('POST /claims/smart-account/relay should return 201 without Authorization header', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/claims/smart-account/relay')
+        .send({ claimToken: 'test-token', transactionXdr: 'AAAA' });
+      expect(response.status).not.toBe(401);
+      expect(response.status).toBe(201);
+      expect(
+        mockClaimsService.relaySmartAccountDeployment,
+      ).toHaveBeenCalledWith('test-token', 'AAAA', expect.any(String));
+    });
+  });
+
+  describe('Smart-account relay route guards', () => {
+    it('uses both the availability guard and IP throttling and no JWT guard', () => {
+      const guards =
+        Reflect.getMetadata(
+          '__guards__',
+          controller.relaySmartAccountDeployment,
+        ) || [];
+      expect(guards).toContain(SmartAccountRelayEnabledGuard);
+      expect(
+        guards.some(
+          (guard: any) =>
+            guard === JwtAuthGuard || guard.name === 'JwtAuthGuard',
+        ),
+      ).toBe(false);
+      expect(
+        Reflect.getMetadata(
+          'THROTTLER:LIMITdefault',
+          controller.relaySmartAccountDeployment,
+        ),
+      ).toBe(5);
+      expect(
+        Reflect.getMetadata(
+          'THROTTLER:TTLdefault',
+          controller.relaySmartAccountDeployment,
+        ),
+      ).toBe(60000);
     });
   });
 });

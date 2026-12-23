@@ -3,6 +3,7 @@ import { ClaimsService } from './claims.service.js';
 import { ClaimLookupProvider } from './providers/claim-lookup.provider.js';
 import { TokenVerificationProvider } from './providers/token-verification.provider.js';
 import { ClaimRedemptionProvider } from './providers/claim-redemption.provider.js';
+import { SmartAccountRelayProvider } from './providers/smart-account-relay.provider.js';
 import { ClaimDetailsDto } from './dto/claim-details.dto.js';
 import { ClaimVerificationResponseDto } from './dto/claim-verification-response.dto.js';
 import { ClaimRedemptionResponseDto } from './dto/claim-redemption-response.dto.js';
@@ -29,6 +30,7 @@ describe('ClaimsService Integration Tests', () => {
   let claimLookupProvider: jest.Mocked<ClaimLookupProvider>;
   let tokenVerificationProvider: jest.Mocked<TokenVerificationProvider>;
   let claimRedemptionProvider: jest.Mocked<ClaimRedemptionProvider>;
+  let smartAccountRelayProvider: jest.Mocked<SmartAccountRelayProvider>;
 
   // Mock data for integration tests
   const mockClaimId = 'claim-id-123';
@@ -77,6 +79,10 @@ describe('ClaimsService Integration Tests', () => {
       redeemClaim: jest.fn(),
     } as any;
 
+    smartAccountRelayProvider = {
+      relaySmartAccountDeployment: jest.fn(),
+    } as any;
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ClaimsService,
@@ -91,6 +97,10 @@ describe('ClaimsService Integration Tests', () => {
         {
           provide: ClaimRedemptionProvider,
           useValue: claimRedemptionProvider,
+        },
+        {
+          provide: SmartAccountRelayProvider,
+          useValue: smartAccountRelayProvider,
         },
         {
           provide: getToken('claim_redemption_total'),
@@ -306,6 +316,26 @@ describe('ClaimsService Integration Tests', () => {
       expect(claimRedemptionProvider.redeemClaim).toHaveBeenCalledTimes(2);
       expect(first.status).toBe('fulfilled');
       expect(second.status).toBe('rejected');
+    });
+  });
+
+  describe('Service Delegation - SmartAccountRelayProvider', () => {
+    it('delegates relaySmartAccountDeployment with the requester IP', async () => {
+      smartAccountRelayProvider.relaySmartAccountDeployment.mockResolvedValue({
+        success: true,
+        txHash: 'a'.repeat(64),
+      });
+
+      const result = await service.relaySmartAccountDeployment(
+        mockToken,
+        'AAAA',
+        '203.0.113.7',
+      );
+
+      expect(
+        smartAccountRelayProvider.relaySmartAccountDeployment,
+      ).toHaveBeenCalledWith(mockToken, 'AAAA', '203.0.113.7');
+      expect(result).toEqual({ success: true, txHash: 'a'.repeat(64) });
     });
   });
 

@@ -6,6 +6,7 @@ The current schema is created entirely through the migrations in `src/database/m
 
 - `accounts`: stores ephemeral account lifecycle data, including encrypted secret material, funding metadata, expiry timestamps, and optional claim metadata.
 - `claims`: stores completed claim records and references `accounts.id` through a cascading foreign key on `accountId`.
+- `claim_sponsorships`: one reservation row per sponsored claim account (`accountId` unique, cascading foreign key), with status (`pending`, `submitted`, `failed`), estimated fee in stroops, optional transaction hash and relayer transaction ID, hashed requester IP, sanitized failure code, and timestamps.
 - `webhooks`: stores outbound webhook subscriptions.
 - `webhook_deliveries`: stores per-delivery webhook attempts, including the subscribed webhook reference (`subscription_id`), event type, payload hash, retry count, last response details, delivery timestamp, and creation timestamp. It references `webhooks.id` with `ON DELETE CASCADE` and has a composite index on (`subscription_id`, `created_at`).
 - `contract_events`: stores indexed Soroban contract events, including event type, contract address, ledger sequence, transaction hash, event payload, and creation timestamp.

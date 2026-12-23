@@ -28,6 +28,22 @@ scheduler maintenance pass (`EXPIRY_CHECK_INTERVAL_MS`, default 5 minutes).
 | `STUCK_ACCOUNT_THRESHOLD_MS`       | `600000` (10 min) | Accounts in `CLAIMING`/`PARTIAL_SWEEP` older than this emit `account.stuck` once per stuck episode. |
 | `PAYMENT_MONITOR_LAG_THRESHOLD_MS` | `300000` (5 min)  | `/health` becomes `degraded` when `payment_monitor_seconds_since_last_event` exceeds this.          |
 
+## Smart-account sponsorship metrics (#1294)
+
+The claim-gated smart-account relay route exposes:
+
+| Metric                                    | Type    | Labels   | Meaning                                                                                                                                               |
+| ----------------------------------------- | ------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `smart_account_relay_requests_total`      | counter | -        | Requests reaching the enabled relay handler.                                                                                                          |
+| `smart_account_relay_rejections_total`    | counter | `reason` | Rejected attempts by bounded reason: `invalid_claim`, `rate_limited`, `invalid_transaction`, `already_sponsored`, `daily_limit`, or `relayer_failed`. |
+| `smart_account_relay_spend_stroops_total` | counter | -        | Projected stroops for relayer-accepted smart-account deployments.                                                                                     |
+
+Alert on `increase(smart_account_relay_rejections_total{reason="relayer_failed"}[10m]) > 0`
+and on unusual spikes in `rate_limited`/`daily_limit`. Compare
+`smart_account_relay_spend_stroops_total` against the configured
+`SPONSORSHIP_DAILY_LIMIT` and relayer balance. Request logs contain only
+sanitized failure codes, never the relayer URL, API key, or response body.
+
 ## Prometheus alert rules
 
 ```yaml

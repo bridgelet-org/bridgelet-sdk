@@ -1,6 +1,14 @@
 import { registerAs } from '@nestjs/config';
 import { isClaimAllowContractDestinationsEnabled } from './claim-destinations.util.js';
 
+function parseOptionalPositiveInteger(
+  raw: string | undefined,
+): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
 export default registerAs('app', () => ({
   port: parseInt(process.env.PORT ?? '3000', 10),
   env: process.env.NODE_ENV ?? 'development',
@@ -10,6 +18,16 @@ export default registerAs('app', () => ({
   claimTokenExpiry: parseInt(process.env.CLAIM_TOKEN_EXPIRY ?? '2592000', 10),
   claimBaseUrl: process.env.CLAIM_BASE_URL || 'https://claim.bridgelet.io',
   claimAllowContractDestinations: isClaimAllowContractDestinationsEnabled(),
+  // #1294: server-side only smart-account deployment fee sponsorship config.
+  // The endpoint does not exist unless the contract-destination flag and all
+  // four values below are valid.
+  smartAccountWasmHash:
+    process.env.SMART_ACCOUNT_WASM_HASH?.trim().toLowerCase() || undefined,
+  relayerUrl: process.env.RELAYER_URL?.trim() || undefined,
+  relayerApiKey: process.env.RELAYER_API_KEY?.trim() || undefined,
+  sponsorshipDailyLimit: parseOptionalPositiveInteger(
+    process.env.SPONSORSHIP_DAILY_LIMIT,
+  ),
   webhookRetryAttempts: parseInt(process.env.WEBHOOK_RETRY_ATTEMPTS ?? '3', 10),
   webhookTimeout: parseInt(process.env.WEBHOOK_TIMEOUT ?? '5000', 10),
   logLevel: process.env.LOG_LEVEL ?? 'info',

@@ -13,6 +13,7 @@ import { AccountEvent } from '../src/modules/account-events/entities/account-eve
 import { WebhookDelivery } from '../src/modules/webhooks/entities/webhook-delivery.entity.js';
 import { Webhook } from '../src/modules/webhooks/entities/webhook.entity.js';
 import { AuthChallenge } from '../src/modules/auth/entities/auth-challenge.entity.js';
+import { ClaimSponsorship } from '../src/modules/claims/entities/claim-sponsorship.entity.js';
 import { CreateAccountsTable1718100000000 } from '../src/database/migrations/1718100000000-CreateAccountsTable.js';
 import { CreateClaimsTable1718100001000 } from '../src/database/migrations/1718100001000-CreateClaimsTable.js';
 import { AddInitializingToAccountStatus1718100002000 } from '../src/database/migrations/1718100002000-AddInitializingToAccountStatus.js';
@@ -29,6 +30,7 @@ import { CreateAccountEventsTable1718100010000 } from '../src/database/migration
 import { AddAccountReclamation1718100011000 } from '../src/database/migrations/1718100011000-AddAccountReclamation.js';
 import { CreateAuthChallengesTable1718100012000 } from '../src/database/migrations/1718100012000-CreateAuthChallengesTable.js';
 import { AddSenderAddressToAccounts1718100013000 } from '../src/database/migrations/1718100013000-AddSenderAddressToAccounts.js';
+import { CreateClaimSponsorshipsTable1718100014000 } from '../src/database/migrations/1718100014000-CreateClaimSponsorshipsTable.js';
 
 const postgresUser = 'postgres';
 const postgresPassword = 'postgres';
@@ -64,6 +66,7 @@ const migrations = [
   AddAccountReclamation1718100011000,
   CreateAuthChallengesTable1718100012000,
   AddSenderAddressToAccounts1718100013000,
+  CreateClaimSponsorshipsTable1718100014000,
 ];
 
 // Issue #723: pinned execution order. `migrations` above is the input order;
@@ -93,6 +96,7 @@ const pinnedMigrationOrder = [
   'AddAccountReclamation1718100011000',
   'CreateAuthChallengesTable1718100012000',
   'AddSenderAddressToAccounts1718100013000',
+  'CreateClaimSponsorshipsTable1718100014000',
 ];
 
 const highTrafficIndexNames = [
@@ -222,6 +226,7 @@ async function main(): Promise<void> {
         ContractEvent,
         AccountEvent,
         AuthChallenge,
+        ClaimSponsorship,
       ],
       migrations,
       migrationsTransactionMode: 'each',

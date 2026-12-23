@@ -23,6 +23,7 @@ An OpenAPI/Swagger UI is also served by the running app (see
 - [Claims](#claims)
   - [`POST /claims/verify`](#post-claimsverify)
   - [`POST /claims/redeem`](#post-claimsredeem)
+  - [`POST /claims/smart-account/relay`](#post-claimssmart-accountrelay)
   - [`GET /claims/:id`](#get-claimsid)
   - [Where the claim token comes from](#where-the-claim-token-comes-from)
 - [Webhooks](#webhooks)
@@ -429,6 +430,57 @@ the sweep contract is called; the account stays retryable in `PENDING_CLAIM`,
 so the recipient can add the trustline and retry with the same token. This
 trustline check does not apply to `C...` contract destinations.
 
+### `POST /claims/smart-account/relay`
+
+Sponsor a claim-gated smart-account deployment through the configured relayer.
+The route is unauthenticated like the other `/claims/*` routes: the valid
+`PENDING_CLAIM` claim token is the credential.
+
+This route **does not exist** (`404`) unless
+`CLAIM_ALLOW_CONTRACT_DESTINATIONS=true` and all of `SMART_ACCOUNT_WASM_HASH`,
+`RELAYER_URL`, `RELAYER_API_KEY`, and a positive integer
+`SPONSORSHIP_DAILY_LIMIT` are configured. A `404` is not a claim failure.
+
+**Request**
+
+```json
+{
+  "claimToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "transactionXdr": "AAAAAgAAAAB..."
+}
+```
+
+The transaction must be a plain signed `Transaction` (not a fee-bump envelope)
+with exactly one `invokeHostFunction` operation whose host function is
+`CreateContractV2`, deploying the configured WASM hash. Transactions are capped
+at 140,000 base64 characters / 100 KiB decoded XDR and an inner fee of
+1,000,000 stroops. Deployments are sponsored at most once per claim account, and
+the daily cap counts reserved attempts (including failed relayer attempts).
+
+`RELAYER_URL` is the complete relayer transactions endpoint URL, for example
+`https://relayer.example.com/api/v1/relayers/<id>/transactions`.
+`RELAYER_API_KEY` is sent only as a bearer token to that URL.
+
+**Response `201`**
+
+```json
+{
+  "success": true,
+  "txHash": "571a84bc59fefb3fd17fe167b9c76286e83c31972649441a2d09da87f5b997a7",
+  "transactionId": "relayer-tx-1",
+  "status": "submitted"
+}
+```
+
+`txHash`, `transactionId`, and `status` are included only when returned by the
+relayer.
+
+**Errors:** `400` invalid transaction or claim token · `401` invalid or expired
+claim token · `404` route disabled or sponsor configuration incomplete · `409`
+claim already redeemed or sponsorship already used · `429` IP/claim rate limit
+or daily sponsorship limit reached · `502` relayer submission failed (the
+reservation is still consumed)
+
 ### `GET /claims/:id`
 
 Fetch a recorded claim by its ID.
@@ -633,14 +685,15 @@ All routes sit behind a global throttler (`API_RATE_LIMIT`, default
 **explicitly tighter, route-level limits** because they accept raw bearer
 tokens, issue credentials or move funds:
 
-| Route                           | Limit            | Window | Rationale                        |
-| ------------------------------- | ---------------- | ------ | -------------------------------- |
-| `POST /auth/challenge`          | 10               | 60s    | Challenge issuance rate limit    |
-| `POST /auth/verify`             | 5                | 60s    | Signature guessing guard         |
-| `POST /claims/verify`           | 10               | 60s    | Probe/endpoint-enumeration guard |
-| `POST /claims/redeem`           | 5                | 60s    | Bearer-secret brute-force guard  |
-| `POST /accounts/:id/claim-link` | 5                | 60s    | Per-account rotation abuse guard |
-| everything else                 | `API_RATE_LIMIT` | 60s    | App-wide default                 |
+| Route                              | Limit                         | Window | Rationale                               |
+| ---------------------------------- | ----------------------------- | ------ | --------------------------------------- |
+| `POST /auth/challenge`             | 10                            | 60s    | Challenge issuance rate limit           |
+| `POST /auth/verify`                | 5                             | 60s    | Signature guessing guard                |
+| `POST /claims/verify`              | 10                            | 60s    | Probe/endpoint-enumeration guard        |
+| `POST /claims/redeem`              | 5                             | 60s    | Bearer-secret brute-force guard         |
+| `POST /claims/smart-account/relay` | 5 per IP, 3 per claim account | 60s    | Sponsorship abuse / relayer spend guard |
+| `POST /accounts/:id/claim-link`    | 5                             | 60s    | Per-account rotation abuse guard        |
+| everything else                    | `API_RATE_LIMIT`              | 60s    | App-wide default                        |
 
 The claim-link rotation limit is tracked per account ID. Exceeding a limit
 returns `429`. The redeem limit is the important one: a claim
