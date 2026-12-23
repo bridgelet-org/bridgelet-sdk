@@ -1,6 +1,7 @@
 # compiled output
 /dist
 /node_modules
+/scripts/spikes/node_modules
 /build
 
 # other folders

@@ -1,0 +1,11 @@
+{
+  "name": "bridgelet-payout-spike",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone testnet spike proving a native SAC payout to a smart-account contract address (#1291)",
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.4.0",
+    "smart-account-kit": "0.11.1"
+  }
+}
