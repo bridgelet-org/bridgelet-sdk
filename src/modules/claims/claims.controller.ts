@@ -1,4 +1,13 @@
-import { Controller, Get, Param, Post, Body, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  Post,
+  Body,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
 import {
   ApiOperation,
   ApiResponse,
@@ -13,6 +22,10 @@ import { VerifyClaimDto } from './dto/verify-claim.dto.js';
 import { RedeemClaimDto } from './dto/redeem-claim.dto.js';
 import { ClaimRedemptionResponseDto } from './dto/claim-redemption-response.dto.js';
 import { ClaimVerificationResponseDto } from './dto/claim-verification-response.dto.js';
+import { SmartAccountRelayDto } from './dto/smart-account-relay.dto.js';
+import { SmartAccountRelayResponseDto } from './dto/smart-account-relay-response.dto.js';
+import { SmartAccountRelayEnabledGuard } from './guards/smart-account-relay-enabled.guard.js';
+import { SMART_ACCOUNT_RELAY_IP_LIMIT } from './claims.constants.js';
 
 @ApiTags('claims')
 @Controller('claims')
@@ -84,6 +97,48 @@ export class ClaimsController {
     return this.claimsService.redeemClaim(
       redeemClaimDto.claimToken,
       redeemClaimDto.destinationAddress,
+    );
+  }
+
+  @Post('smart-account/relay')
+  @UseGuards(SmartAccountRelayEnabledGuard)
+  @Throttle({ default: { limit: SMART_ACCOUNT_RELAY_IP_LIMIT, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'Sponsor a claim-gated smart-account deployment',
+    description:
+      'Accepts one allowlisted smart-account CreateContractV2 deployment per valid pending_claim token and forwards it to the configured relayer. The route does not exist unless CLAIM_ALLOW_CONTRACT_DESTINATIONS=true and all sponsorship configuration is present.',
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Deployment accepted by the relayer',
+    type: SmartAccountRelayResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid transaction or claim token',
+  })
+  @ApiResponse({ status: 401, description: 'Invalid or expired claim token' })
+  @ApiResponse({
+    status: 409,
+    description: 'Claim already redeemed or sponsorship already used',
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Rate or daily sponsorship limit reached',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Endpoint unavailable or misconfigured',
+  })
+  @ApiBody({ type: SmartAccountRelayDto })
+  public async relaySmartAccountDeployment(
+    @Body() relayDto: SmartAccountRelayDto,
+    @Req() request?: Request,
+  ): Promise<SmartAccountRelayResponseDto> {
+    return this.claimsService.relaySmartAccountDeployment(
+      relayDto.claimToken,
+      relayDto.transactionXdr,
+      request?.ip,
     );
   }
 }

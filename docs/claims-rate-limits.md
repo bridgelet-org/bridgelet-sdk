@@ -24,15 +24,19 @@ Both therefore carry an explicit, tighter `@Throttle` limit in
 
 ## The limits
 
-| Route                 | Limit                                          | Window | Source                                |
-| --------------------- | ---------------------------------------------- | ------ | ------------------------------------- |
-| `POST /claims/redeem` | 5                                              | 60s    | `@Throttle` in `claims.controller.ts` |
-| `POST /claims/verify` | 10                                             | 60s    | `@Throttle` in `claims.controller.ts` |
-| `GET /claims/:id`     | app-wide (`API_RATE_LIMIT`, default 100 / 60s) | 60s    | `ThrottlerModule.forRoot`             |
-| everything else       | app-wide                                       | 60s    | `ThrottlerModule.forRoot`             |
+| Route                              | Limit                                          | Window | Source                                       |
+| ---------------------------------- | ---------------------------------------------- | ------ | -------------------------------------------- |
+| `POST /claims/redeem`              | 5                                              | 60s    | `@Throttle` in `claims.controller.ts`        |
+| `POST /claims/verify`              | 10                                             | 60s    | `@Throttle` in `claims.controller.ts`        |
+| `POST /claims/smart-account/relay` | 5 per IP and 3 per claim account               | 60s    | `@Throttle` + `SmartAccountRelayRateLimiter` |
+| `GET /claims/:id`                  | app-wide (`API_RATE_LIMIT`, default 100 / 60s) | 60s    | `ThrottlerModule.forRoot`                    |
+| everything else                    | app-wide                                       | 60s    | `ThrottlerModule.forRoot`                    |
 
 The two claim limits are **per-route, not shared**: exhausting
-`/claims/verify` does not throttle `/claims/redeem`, and vice versa.
+`/claims/verify` does not throttle `/claims/redeem`, and vice versa. The
+smart-account relay route adds both the 5/60s IP limit and a 3/60s per-claim
+account attempt limit keyed by the verified claim; its separate
+`SPONSORSHIP_DAILY_LIMIT` caps sponsored deployment records per UTC day.
 
 ## What counts as an attempt
 

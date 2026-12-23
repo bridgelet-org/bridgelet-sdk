@@ -67,6 +67,37 @@ export function validateEnv(env: NodeJS.ProcessEnv = process.env): void {
   }
 
   if (
+    env.SPONSORSHIP_DAILY_LIMIT !== undefined &&
+    env.SPONSORSHIP_DAILY_LIMIT.trim() !== ''
+  ) {
+    const raw = env.SPONSORSHIP_DAILY_LIMIT.trim();
+    const parsed = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(parsed) || parsed <= 0) {
+      errors.push('SPONSORSHIP_DAILY_LIMIT must be a positive integer');
+    }
+  }
+
+  if (
+    env.SMART_ACCOUNT_WASM_HASH &&
+    env.SMART_ACCOUNT_WASM_HASH.trim() !== '' &&
+    !/^[0-9a-fA-F]{64}$/.test(env.SMART_ACCOUNT_WASM_HASH.trim())
+  ) {
+    errors.push('SMART_ACCOUNT_WASM_HASH must be a 64-character hex string');
+  }
+
+  if (env.RELAYER_URL && env.RELAYER_URL.trim() !== '') {
+    const trimmed = env.RELAYER_URL.trim();
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        errors.push('RELAYER_URL must be a valid http or https URL');
+      }
+    } catch {
+      errors.push('RELAYER_URL must be a valid http or https URL');
+    }
+  }
+
+  if (
     env.CLAIM_ALLOW_CONTRACT_DESTINATIONS !== undefined &&
     env.CLAIM_ALLOW_CONTRACT_DESTINATIONS.trim() !== '' &&
     env.CLAIM_ALLOW_CONTRACT_DESTINATIONS !== 'true' &&
