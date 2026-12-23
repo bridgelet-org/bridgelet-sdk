@@ -337,6 +337,28 @@ describe('ClaimsService Integration Tests', () => {
       ).toHaveBeenCalledWith(mockToken, 'AAAA', '203.0.113.7');
       expect(result).toEqual({ success: true, txHash: 'a'.repeat(64) });
     });
+
+    it('delegates smart-account-kit func/auth without a transaction XDR', async () => {
+      smartAccountRelayProvider.relaySmartAccountDeployment.mockResolvedValue({
+        success: true,
+        txHash: 'b'.repeat(64),
+      });
+
+      const result = await service.relaySmartAccountDeployment(
+        mockToken,
+        undefined,
+        '203.0.113.7',
+        'func-xdr',
+        ['auth-xdr'],
+      );
+
+      expect(
+        smartAccountRelayProvider.relaySmartAccountDeployment,
+      ).toHaveBeenCalledWith(mockToken, undefined, '203.0.113.7', 'func-xdr', [
+        'auth-xdr',
+      ]);
+      expect(result).toEqual({ success: true, txHash: 'b'.repeat(64) });
+    });
   });
 
   describe('Service Integration - Combined Operations', () => {

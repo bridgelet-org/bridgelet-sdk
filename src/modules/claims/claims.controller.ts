@@ -135,6 +135,15 @@ export class ClaimsController {
     @Body() relayDto: SmartAccountRelayDto,
     @Req() request?: Request,
   ): Promise<SmartAccountRelayResponseDto> {
+    if (relayDto.func !== undefined || relayDto.auth !== undefined) {
+      return this.claimsService.relaySmartAccountDeployment(
+        relayDto.claimToken,
+        relayDto.transactionXdr,
+        request?.ip,
+        relayDto.func,
+        relayDto.auth,
+      );
+    }
     return this.claimsService.relaySmartAccountDeployment(
       relayDto.claimToken,
       relayDto.transactionXdr,

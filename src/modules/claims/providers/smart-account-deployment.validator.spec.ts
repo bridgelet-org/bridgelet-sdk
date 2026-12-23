@@ -4,6 +4,7 @@ import {
   SMART_ACCOUNT_RELAY_MAX_XDR_BYTES,
   SMART_ACCOUNT_SPONSORSHIP_MAX_FEE_STROOPS,
   validateSmartAccountDeployment,
+  validateSmartAccountDeploymentFunction,
 } from './smart-account-deployment.validator.js';
 
 const NETWORK = StellarSdk.Networks.TESTNET;
@@ -194,5 +195,109 @@ describe('validateSmartAccountDeployment', () => {
     expect(() =>
       validateSmartAccountDeployment('AAAA', WASM_HASH, NETWORK),
     ).toThrow(new Error('Invalid smart-account deployment transaction'));
+  });
+});
+
+describe('validateSmartAccountDeploymentFunction', () => {
+  function deploymentFuncXdr(
+    wasmHash: Buffer = Buffer.from(WASM_HASH, 'hex'),
+  ): string {
+    return StellarSdk.xdr.HostFunction.hostFunctionTypeCreateContractV2(
+      new StellarSdk.xdr.CreateContractArgsV2({
+        contractIdPreimage:
+          StellarSdk.xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+            new StellarSdk.xdr.ContractIdPreimageFromAddress({
+              address: StellarSdk.Address.fromString(
+                keypair.publicKey(),
+              ).toScAddress(),
+              salt: Buffer.alloc(32, 9),
+            }),
+          ),
+        executable:
+          StellarSdk.xdr.ContractExecutable.contractExecutableWasm(wasmHash),
+        constructorArgs: [],
+      }),
+    ).toXDR('base64');
+  }
+
+  function authorizationEntryXdr(): string {
+    const invocation = new StellarSdk.xdr.SorobanAuthorizedInvocation({
+      function:
+        StellarSdk.xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new StellarSdk.xdr.InvokeContractArgs({
+            contractAddress: StellarSdk.Address.fromString(
+              keypair.publicKey(),
+            ).toScAddress(),
+            functionName: 'deploy',
+            args: [],
+          }),
+        ),
+      subInvocations: [],
+    });
+    return new StellarSdk.xdr.SorobanAuthorizationEntry({
+      credentials:
+        StellarSdk.xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation: invocation,
+    }).toXDR('base64');
+  }
+
+  it('accepts a CreateContractV2 func for the configured WASM hash with auth entries', () => {
+    const result = validateSmartAccountDeploymentFunction(
+      {
+        func: deploymentFuncXdr(),
+        auth: [authorizationEntryXdr()],
+      },
+      WASM_HASH,
+    );
+    expect(result.estimatedFeeStroops).toBe(0n);
+  });
+
+  it('rejects a different WASM hash', () => {
+    expect(() =>
+      validateSmartAccountDeploymentFunction(
+        {
+          func: deploymentFuncXdr(Buffer.alloc(32, 1)),
+          auth: [authorizationEntryXdr()],
+        },
+        WASM_HASH,
+      ),
+    ).toThrow(InvalidSmartAccountDeploymentError);
+  });
+
+  it('rejects malformed func, empty or oversized auth, and malformed auth entries', () => {
+    const validFunc = deploymentFuncXdr();
+    const validAuth = authorizationEntryXdr();
+    const invalidPayloads = [
+      { func: 'not xdr!', auth: [validAuth] },
+      { func: validFunc, auth: [] },
+      { func: validFunc, auth: Array.from({ length: 17 }, () => validAuth) },
+      { func: validFunc, auth: ['AAAA'] },
+      { func: validFunc, auth: ['not base64!'] },
+    ];
+
+    for (const payload of invalidPayloads) {
+      expect(() =>
+        validateSmartAccountDeploymentFunction(payload, WASM_HASH),
+      ).toThrow(InvalidSmartAccountDeploymentError);
+    }
+  });
+
+  it('rejects a non-CreateContractV2 host function', () => {
+    const invoke = StellarSdk.xdr.HostFunction.hostFunctionTypeInvokeContract(
+      new StellarSdk.xdr.InvokeContractArgs({
+        contractAddress: StellarSdk.Address.fromString(
+          keypair.publicKey(),
+        ).toScAddress(),
+        functionName: 'deploy',
+        args: [],
+      }),
+    ).toXDR('base64');
+
+    expect(() =>
+      validateSmartAccountDeploymentFunction(
+        { func: invoke, auth: [authorizationEntryXdr()] },
+        WASM_HASH,
+      ),
+    ).toThrow(InvalidSmartAccountDeploymentError);
   });
 });
