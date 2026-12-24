@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccountsController } from './accounts.controller.js';
 import { AccountsService } from './accounts.service.js';
 import { Account } from './entities/account.entity.js';
+import { IdempotencyKey } from './entities/idempotency-key.entity.js';
 import { StellarModule } from '../stellar/stellar.module.js';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
@@ -10,6 +11,7 @@ import { PaymentMonitorProvider } from '../stellar/providers/payment-monitor-pro
 import { WebhooksModule } from '../webhooks/webhooks.module.js';
 import { makeCounterProvider } from '@willsoto/nestjs-prometheus';
 import { AccountLatencyMetricsProvider } from './providers/account-latency-metrics.provider.js';
+import { IdempotencyCleanupService } from './providers/idempotency-cleanup.service.js';
 import { AccountEventsModule } from '../account-events/account-events.module.js';
 
 const accountCreationCounter = makeCounterProvider({
@@ -19,7 +21,7 @@ const accountCreationCounter = makeCounterProvider({
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Account]),
+    TypeOrmModule.forFeature([Account, IdempotencyKey]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
@@ -39,6 +41,7 @@ const accountCreationCounter = makeCounterProvider({
     AccountsService,
     PaymentMonitorProvider,
     AccountLatencyMetricsProvider,
+    IdempotencyCleanupService,
     accountCreationCounter,
   ],
   exports: [AccountsService, JwtModule],

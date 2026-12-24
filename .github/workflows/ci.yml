@@ -54,5 +54,8 @@ jobs:
       - name: Authorization E2E Tests
         run: npm run test:e2e -- authorization.e2e-spec.ts --runInBand
 
+      - name: Idempotency E2E Tests
+        run: npm run test:e2e -- idempotency.e2e-spec.ts --runInBand
+
       - name: Build Verification
         run: npm run build
