@@ -170,10 +170,12 @@ claim token lifetime and rotation rules are described in
 }
 ```
 
-`claimUrl` is returned **exactly once per minted token**. Only a SHA-256 hash
-of the underlying claim token is persisted, so it cannot be retrieved later:
-store it when it is returned. Use `POST /accounts/:id/claim-link` to rotate an
-existing link.
+`claimUrl` is returned when the account is created or rotated. Only a SHA-256
+hash of the underlying claim token is persisted on the account, so it cannot be
+retrieved through `GET` endpoints. Use `POST /accounts/:id/claim-link` to rotate
+an existing link. When `POST /accounts` is called with an `Idempotency-Key`, the
+response containing the original `claimUrl` is encrypted and retained for up to
+24 hours so retries can replay it exactly; the cleanup job then purges it.
 
 The ephemeral account's Stellar **secret key is never returned**. It is
 encrypted at rest and only decrypted in-memory at redemption time.
@@ -190,8 +192,32 @@ Sender tokens must send their own address (the token `sub`) as
 `senderAddress` is always taken from the token `sub`, never from the request
 body.
 
-**Errors:** `400` invalid input, unsupported asset, or sender `fundingSource`
-mismatch · `401` missing/invalid API JWT · `429` rate limited
+**Idempotency (`Idempotency-Key` header):** optional on `POST /accounts` and
+ignored by every other endpoint. It may contain 1–128 characters from letters,
+digits, `.`, `_`, `:`, and `-`; any other value returns `400
+INVALID_IDEMPOTENCY_KEY`. The key is scoped to the sender: the token `sub` for
+sender tokens, or `fundingSource` for legacy admin tokens without a `sub`.
+Keys are independent between senders.
+
+- The first successful request stores the key, a SHA-256 hash of the request
+  body, the resulting `accountId`, and an encrypted snapshot of the response.
+- Retrying the same sender, key, and equivalent JSON body within 24 hours
+  returns `201` with the original response (`accountId`, `claimUrl`, `txHash`,
+  and the other fields unchanged) and creates no new account or event.
+- Reusing the same sender and key with a different body returns `422
+IDEMPOTENCY_KEY_REUSED`.
+- While the first request is still being processed, a concurrent retry returns
+  `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`; it never creates a second account. A
+  retry after the first completes can replay its response.
+- Once the 24-hour window expires, the same key may be reused as a new request.
+  Expired records are purged by a background job.
+- Omitting the header leaves account creation exactly as before: every request
+  creates a new account.
+
+**Errors:** `400` invalid input, invalid `Idempotency-Key`, unsupported asset, or
+sender `fundingSource` mismatch · `401` missing/invalid API JWT · `409`
+idempotent request still in progress · `422` idempotency key reused with a
+different body · `429` rate limited
 
 #### `metadata` handling
 

@@ -12,6 +12,7 @@ The current schema is created entirely through the migrations in `src/database/m
 - `contract_events`: stores indexed Soroban contract events, including event type, contract address, ledger sequence, transaction hash, event payload, and creation timestamp.
 - `account_events`: append-only account lifecycle audit log, including event type, optional transaction hash, sanitized JSON details, and creation timestamp. It intentionally has no foreign key to `accounts` so audit rows survive account deletion and cannot be cascaded away.
 - `auth_challenges`: server-side one-time Stellar sign-in challenges, including the bound address, nonce, challenge transaction hash, expiry, optional consumption timestamp, and creation timestamp. Nonces are unique and consumed atomically during verification.
+- `idempotency_keys`: one reservation per sender and `POST /accounts` `Idempotency-Key` (unique on `sender`, `key`), storing the request-body SHA-256 hash, nullable `accountId` while creation is in progress, an AES-256-GCM encrypted response snapshot for exact replay, creation time, and expiry (`createdAt + 24 hours`). Expired rows are deleted hourly by `IdempotencyCleanupService`.
 
 ## Account Status Enum
 
@@ -237,6 +238,19 @@ comment, next to the `CREATE INDEX` statements themselves.
 | Index name             | Columns     | Query served                              |
 | ---------------------- | ----------- | ----------------------------------------- |
 | `IDX_claims_accountId` | `accountId` | FK lookup when joining claims to accounts |
+
+### idempotency_keys
+
+| Index name                       | Columns                  | Query served                                                      |
+| -------------------------------- | ------------------------ | ----------------------------------------------------------------- |
+| `UQ_idempotency_keys_sender_key` | `sender`, `key` (unique) | Atomic reservation and replay lookup for `POST /accounts` retries |
+| `IDX_idempotency_keys_expiresAt` | `expiresAt`              | Hourly `IdempotencyCleanupService.purgeExpired()` range delete    |
+
+Added by migration `1718100015000-CreateIdempotencyKeysTable`. A reservation is
+inserted before Stellar account creation and completed with the `accountId` and
+encrypted response snapshot. The unique index serializes concurrent requests
+for the same sender and key; a failed creation deletes its pending reservation.
+Rows are retained for replay for 24 hours and then purged.
 
 ### account_events
 

@@ -5,6 +5,7 @@ import {
   Body,
   Param,
   Query,
+  Headers,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -15,6 +16,7 @@ import {
   ApiBearerAuth,
   ApiQuery,
   ApiBody,
+  ApiHeader,
 } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { AccountsService } from './accounts.service.js';
@@ -55,15 +57,40 @@ export class AccountsController {
       'swept to a destination address upon claim or expire after the set duration. ' +
       'Returns claim URL for the recipient to access funds. ' +
       'Sender tokens must use their own address as fundingSource; the account is ' +
-      'recorded as owned by the token subject.',
+      'recorded as owned by the token subject. ' +
+      'Supply an Idempotency-Key header to safely retry the request without ' +
+      'creating a duplicate account.',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Optional 1-128 character key (letters, digits, ".", "_", ":" or "-") ' +
+      'used to replay the original response for 24 hours for the same sender ' +
+      'and request body.',
   })
   @ApiResponse({
     status: 201,
     description: 'Ephemeral account created successfully',
     type: AccountResponseDto,
   })
-  @ApiResponse({ status: 400, description: 'Invalid input parameters' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input parameters or Idempotency-Key',
+  })
   @ApiResponse({ status: 401, description: 'Authentication required' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'A request with the same Idempotency-Key is already in progress ' +
+      '(code: IDEMPOTENCY_REQUEST_IN_PROGRESS)',
+  })
+  @ApiResponse({
+    status: 422,
+    description:
+      'Idempotency-Key was already used with a different request body ' +
+      '(code: IDEMPOTENCY_KEY_REUSED)',
+  })
   @ApiResponse({
     status: 429,
     description:
@@ -73,8 +100,16 @@ export class AccountsController {
   public async create(
     @Body() createAccountDto: CreateAccountDto,
     @Req() request?: AuthenticatedRequest,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<AccountResponseDto> {
-    return this.accountsService.create(createAccountDto, request?.user);
+    if (idempotencyKey === undefined) {
+      return this.accountsService.create(createAccountDto, request?.user);
+    }
+    return this.accountsService.create(
+      createAccountDto,
+      request?.user,
+      idempotencyKey,
+    );
   }
 
   @Get(':id')

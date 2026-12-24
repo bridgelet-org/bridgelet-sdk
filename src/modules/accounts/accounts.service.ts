@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
@@ -14,6 +15,12 @@ import {
   Repository,
 } from 'typeorm';
 import { Account } from './entities/account.entity.js';
+import { IdempotencyKey } from './entities/idempotency-key.entity.js';
+import {
+  assertValidIdempotencyKey,
+  hashCreateAccountRequest,
+  IDEMPOTENCY_TTL_MS,
+} from './idempotency.util.js';
 import { CreateAccountDto } from './dto/create-account.dto.js';
 import { AccountResponseDto } from './dto/account-response.dto.js';
 import { ClaimLinkResponseDto } from './dto/claim-link-response.dto.js';
@@ -44,6 +51,12 @@ import { AuthenticatedUser } from '../../common/guards/jwt-auth.guard.js';
 import { JwtRole } from '../../common/guards/jwt-role.enum.js';
 
 const DEFAULT_ADMIN_USER: AuthenticatedUser = { role: JwtRole.ADMIN };
+
+type IdempotencyClaim =
+  | { state: 'owner'; id: string }
+  | { state: 'pending' }
+  | { state: 'mismatch' }
+  | { state: 'replay'; responseEncrypted: string };
 
 /**
  * AccountsService — Service-Level Documentation & Contributor Guidance
@@ -148,6 +161,7 @@ export class AccountsService {
   public async create(
     createAccountDto: CreateAccountDto,
     user: AuthenticatedUser = DEFAULT_ADMIN_USER,
+    idempotencyKey?: string,
   ): Promise<AccountResponseDto> {
     if (
       user.role === JwtRole.SENDER &&
@@ -158,6 +172,66 @@ export class AccountsService {
       );
     }
 
+    if (idempotencyKey === undefined) {
+      return this.createAccount(createAccountDto, user);
+    }
+
+    assertValidIdempotencyKey(idempotencyKey);
+    const sender = user.sub ?? createAccountDto.fundingSource;
+    const requestHash = hashCreateAccountRequest(createAccountDto);
+    const claim = await this.claimIdempotencyKey(
+      sender,
+      idempotencyKey,
+      requestHash,
+    );
+
+    if (claim.state === 'mismatch') {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: 'IDEMPOTENCY_KEY_REUSED',
+        errorCode: 'IDEMPOTENCY_KEY_REUSED',
+        message:
+          'Idempotency-Key was already used with a different request body',
+      });
+    }
+    if (claim.state === 'pending') {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+        errorCode: 'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+        message: 'A request with this Idempotency-Key is already in progress',
+      });
+    }
+    if (claim.state === 'replay') {
+      return this.decryptIdempotentResponse(claim.responseEncrypted);
+    }
+
+    let response: AccountResponseDto;
+    try {
+      response = await this.createAccount(createAccountDto, user);
+    } catch (error: unknown) {
+      try {
+        await this.releaseIdempotencyKey(claim.id);
+      } catch (releaseError: unknown) {
+        const message =
+          releaseError instanceof Error
+            ? releaseError.message
+            : String(releaseError);
+        this.logger.error(
+          `Failed to release idempotency key reservation ${claim.id}: ${message}`,
+        );
+      }
+      throw error;
+    }
+
+    await this.completeIdempotencyKey(claim.id, response);
+    return response;
+  }
+
+  private async createAccount(
+    createAccountDto: CreateAccountDto,
+    user: AuthenticatedUser,
+  ): Promise<AccountResponseDto> {
     this.accountCreationCounter.inc();
     const startMs = Date.now();
     // Generate ephemeral keypair
@@ -318,6 +392,125 @@ export class AccountsService {
       if (error instanceof Error) throw error;
       throw new Error(message);
     }
+  }
+
+  private async claimIdempotencyKey(
+    sender: string,
+    key: string,
+    requestHash: string,
+  ): Promise<IdempotencyClaim> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await this.dataSource.transaction(async (manager) => {
+          const now = new Date();
+          const expiresAt = new Date(now.getTime() + IDEMPOTENCY_TTL_MS);
+          const repository = manager.getRepository(IdempotencyKey);
+          const existing = await repository
+            .createQueryBuilder('idempotencyKey')
+            .setLock('pessimistic_write')
+            .where('idempotencyKey.sender = :sender', { sender })
+            .andWhere('idempotencyKey.key = :key', { key })
+            .getOne();
+
+          if (!existing) {
+            const created = repository.create({
+              sender,
+              key,
+              requestHash,
+              expiresAt,
+            });
+            await repository.save(created);
+            return { state: 'owner', id: created.id };
+          }
+
+          if (existing.expiresAt.getTime() <= now.getTime()) {
+            existing.requestHash = requestHash;
+            existing.accountId = null;
+            existing.responseEncrypted = null;
+            existing.createdAt = now;
+            existing.expiresAt = expiresAt;
+            await repository.save(existing);
+            return { state: 'owner', id: existing.id };
+          }
+
+          if (existing.requestHash !== requestHash) {
+            return { state: 'mismatch' };
+          }
+          if (!existing.accountId || !existing.responseEncrypted) {
+            return { state: 'pending' };
+          }
+          return {
+            state: 'replay',
+            responseEncrypted: existing.responseEncrypted,
+          };
+        });
+      } catch (error: unknown) {
+        if (attempt < 2 && this.isUniqueViolation(error)) {
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    throw new Error('Failed to claim idempotency key');
+  }
+
+  private async completeIdempotencyKey(
+    id: string,
+    response: AccountResponseDto,
+  ): Promise<void> {
+    const responseEncrypted = SecretEncryptionUtil.encrypt(
+      JSON.stringify(response),
+      this.kmsKeyProvider.getEncryptionKey(),
+    );
+    const result = await this.dataSource
+      .getRepository(IdempotencyKey)
+      .update({ id }, { accountId: response.accountId, responseEncrypted });
+    if (!result.affected) {
+      throw new Error(`Idempotency key reservation ${id} was not found`);
+    }
+  }
+
+  private async releaseIdempotencyKey(id: string): Promise<void> {
+    await this.dataSource.getRepository(IdempotencyKey).delete({ id });
+  }
+
+  private decryptIdempotentResponse(
+    responseEncrypted: string,
+  ): AccountResponseDto {
+    const decrypted = SecretEncryptionUtil.decrypt(
+      responseEncrypted,
+      this.kmsKeyProvider.getEncryptionKey(),
+    );
+    const parsed = JSON.parse(decrypted) as Partial<AccountResponseDto>;
+    if (
+      !parsed ||
+      typeof parsed.accountId !== 'string' ||
+      typeof parsed.publicKey !== 'string'
+    ) {
+      throw new Error('Stored idempotent response is malformed');
+    }
+    return {
+      ...parsed,
+      expiresAt: new Date(String(parsed.expiresAt)),
+      createdAt: new Date(String(parsed.createdAt)),
+      ...(parsed.claimedAt
+        ? { claimedAt: new Date(String(parsed.claimedAt)) }
+        : {}),
+    } as AccountResponseDto;
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) {
+      return false;
+    }
+    const candidate = error as {
+      code?: unknown;
+      driverError?: { code?: unknown };
+    };
+    return (
+      candidate.code === '23505' || candidate.driverError?.code === '23505'
+    );
   }
 
   public async findOne(

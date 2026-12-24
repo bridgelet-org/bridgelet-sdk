@@ -6,6 +6,7 @@ import * as path from 'path';
 import EmbeddedPostgres from 'embedded-postgres';
 import { DataSource } from 'typeorm';
 import { Account } from '../src/modules/accounts/entities/account.entity.js';
+import { IdempotencyKey } from '../src/modules/accounts/entities/idempotency-key.entity.js';
 import { Claim } from '../src/modules/claims/entities/claim.entity.js';
 import { ClaimAuditLog } from '../src/modules/claims/entities/claim-audit-log.entity.js';
 import { ContractEvent } from '../src/modules/stellar/entities/contract-event.entity.js';
@@ -31,6 +32,7 @@ import { AddAccountReclamation1718100011000 } from '../src/database/migrations/1
 import { CreateAuthChallengesTable1718100012000 } from '../src/database/migrations/1718100012000-CreateAuthChallengesTable.js';
 import { AddSenderAddressToAccounts1718100013000 } from '../src/database/migrations/1718100013000-AddSenderAddressToAccounts.js';
 import { CreateClaimSponsorshipsTable1718100014000 } from '../src/database/migrations/1718100014000-CreateClaimSponsorshipsTable.js';
+import { CreateIdempotencyKeysTable1718100015000 } from '../src/database/migrations/1718100015000-CreateIdempotencyKeysTable.js';
 
 const postgresUser = 'postgres';
 const postgresPassword = 'postgres';
@@ -67,6 +69,7 @@ const migrations = [
   CreateAuthChallengesTable1718100012000,
   AddSenderAddressToAccounts1718100013000,
   CreateClaimSponsorshipsTable1718100014000,
+  CreateIdempotencyKeysTable1718100015000,
 ];
 
 // Issue #723: pinned execution order. `migrations` above is the input order;
@@ -97,6 +100,7 @@ const pinnedMigrationOrder = [
   'CreateAuthChallengesTable1718100012000',
   'AddSenderAddressToAccounts1718100013000',
   'CreateClaimSponsorshipsTable1718100014000',
+  'CreateIdempotencyKeysTable1718100015000',
 ];
 
 const highTrafficIndexNames = [
@@ -219,6 +223,7 @@ async function main(): Promise<void> {
       database: postgresDatabase,
       entities: [
         Account,
+        IdempotencyKey,
         Claim,
         ClaimAuditLog,
         Webhook,
