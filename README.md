@@ -292,6 +292,21 @@ or `contract`).
 > submitted for an account against a controller it is not bound to is rejected
 > on-chain; the SDK surfaces that as HTTP `502 SWEEP_CONTRACT_FAILED`.
 
+## Passkey / smart-account claims
+
+Passkey smart-account claims require `CLAIM_ALLOW_CONTRACT_DESTINATIONS=true` plus all four of these variables. If `CLAIM_ALLOW_CONTRACT_DESTINATIONS` is not enabled or any of the four is missing or invalid, `POST /claims/smart-account/relay` returns `404`:
+
+| Variable                  | What it is                                                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SMART_ACCOUNT_WASM_HASH` | 64-character hex SHA-256 hash of the smart-account WASM accepted in `CreateContractV2`.                                                                                          |
+| `RELAYER_URL`             | Complete OpenZeppelin Relayer transactions endpoint URL, for example `https://relayer.example.com/api/v1/relayers/<relayer-id>/transactions`; do not put credentials in the URL. |
+| `RELAYER_API_KEY`         | **Secret** API key for the relayer, sent only as a bearer token; keep it server-side and never commit it.                                                                        |
+| `SPONSORSHIP_DAILY_LIMIT` | Positive integer cap on sponsored deployment records per UTC day.                                                                                                                |
+
+`POST /claims/smart-account/relay` is an unauthenticated `/claims/*` endpoint that uses a valid `PENDING_CLAIM` claim token as its credential. It sponsors one claim-gated `CreateContractV2` smart-account deployment through the configured relayer and returns the relayer's submission details. See [API Reference](./docs/api-reference.md#post-claimssmart-accountrelay) for the request, response, and error cases.
+
+`POST /accounts` accepts an optional `Idempotency-Key` header (1–128 characters from letters, digits, `.`, `_`, `:`, and `-`). A retry with the same sender, key, and equivalent request body within 24 hours replays the original `201` response (including `claimUrl`) without creating another account; reusing a key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`, and a concurrent retry while the first request is still processing returns `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`. See [API Reference](./docs/api-reference.md#post-accounts) for details.
+
 ## API Documentation
 
 Once running, access API docs at:
@@ -309,6 +324,7 @@ POST /accounts/:id/claim-link # Rotate and return a fresh claim link (owner or a
 GET /accounts # List accounts (admin, paginated)
 POST /claims/verify # Check a claim token is still valid
 POST /claims/redeem # Redeem claim and sweep funds
+POST /claims/smart-account/relay # Sponsor a passkey smart-account deployment (404 unless configured)
 GET /claims/:id # Get a recorded claim
 GET /webhooks # List webhook subscriptions (active only, paginated)
 POST /webhooks # Subscribe to events
